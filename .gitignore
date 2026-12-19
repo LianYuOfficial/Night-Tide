@@ -1,0 +1,9 @@
+# 可执行文件与构建工具（单文件超过 Gitee 100MB 限制）
+*.exe
+/executables/
+
+# Godot 编辑器缓存与导入产物
+.godot/
+
+# 运行时生成的数据
+*.log

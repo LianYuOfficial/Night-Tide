@@ -1,0 +1,47 @@
+; 血月潮生 · Godot 4.3 工程配置
+config_version=5
+
+[application]
+
+config/name="血月潮生"
+config/description="俯视角肉鸽割草 · Godot 4.3 桌面版"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+boot_splash/bg_color=Color(0.02, 0.02, 0.05, 1)
+boot_splash/show_image=false
+config/icon="res://assets/icon.png"
+
+[autoload]
+
+InstanceGuard="*res://scripts/instance_guard.gd"
+Data="*res://scripts/data.gd"
+Save="*res://scripts/save.gd"
+Locale="*res://scripts/locale.gd"
+Audio="*res://scripts/audio.gd"
+Net="*res://scripts/network_manager.gd"
+
+[debug]
+
+file_logging/enable_file_logging=true
+file_logging/log_path="user://logs/game.log"
+file_logging/rotate_files=true
+file_logging/max_log_files=5
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.02, 0.02, 0.05, 1)
+anti_aliasing/quality/msaa_2d=2

@@ -24,6 +24,8 @@ const HEARTBEAT_INTERVAL_MS := 500
 const WARNING_MS := 2000
 const TIMEOUT_MS := 5000
 
+var port := PORT
+
 var peer: ENetMultiplayerPeer = null
 var players: Dictionary = {}
 var remote_inputs: Dictionary = {}
@@ -48,6 +50,9 @@ var snapshot_part_count := 0
 
 
 func _ready() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://network.cfg") == OK:
+		port = clampi(int(cfg.get_value("network", "port", PORT)), 1024, 65535)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -127,7 +132,7 @@ func host_room(player_name: String, char_id: String, skin_id: String, level := 1
 	if peer != null:
 		return {"ok": false, "error": "请先离开当前房间"}
 	var new_peer := ENetMultiplayerPeer.new()
-	var error := new_peer.create_server(PORT, MAX_CLIENTS)
+	var error := new_peer.create_server(port, MAX_CLIENTS)
 	if error != OK:
 		return {"ok": false, "error": "创建房间失败，请检查端口或防火墙"}
 	peer = new_peer
@@ -152,11 +157,11 @@ func host_room(player_name: String, char_id: String, skin_id: String, level := 1
 func join_room(address: String, player_name: String, char_id: String, skin_id: String, level := 1) -> Dictionary:
 	if peer != null:
 		return {"ok": false, "error": "请先离开当前房间"}
-	var ip := address.strip_edges()
-	if ip.is_empty():
-		return {"ok": false, "error": "请输入主机的局域网 IP"}
+	var target := _split_address(address)
+	if String(target.host).is_empty():
+		return {"ok": false, "error": "请输入主机地址（IP、域名，可带端口）"}
 	var new_peer := ENetMultiplayerPeer.new()
-	var error := new_peer.create_client(ip, PORT)
+	var error := new_peer.create_client(String(target.host), int(target.port))
 	if error != OK:
 		return {"ok": false, "error": "无法发起连接，请检查 IP 是否正确"}
 	peer = new_peer
@@ -442,6 +447,28 @@ func _mark_snapshot() -> void:
 		snapshot_watchdog_changed.emit(false, 0.0)
 
 
+# 地址支持四种写法：纯 IP、IP:端口、[IPv6]:端口、域名（可带端口）。
+func _split_address(raw: String) -> Dictionary:
+	var text := raw.strip_edges()
+	for prefix in ["http://", "https://", "udp://"]:
+		if text.begins_with(prefix):
+			text = text.substr(prefix.length())
+	while text.ends_with("/"):
+		text = text.substr(0, text.length() - 1)
+	var host := text
+	var target_port := port
+	if text.begins_with("[") and text.contains("]"):
+		var end := text.find("]")
+		host = text.substr(1, end - 1)
+		if text.length() > end + 1 and text[end + 1] == ":":
+			target_port = int(text.substr(end + 2))
+	elif text.count(":") == 1:
+		var parts := text.split(":")
+		host = String(parts[0])
+		target_port = int(parts[1])
+	return {"host": host, "port": clampi(target_port, 1, 65535)}
+
+
 func local_ips_text() -> String:
 	var addresses: Array = []
 	for address in IP.get_local_addresses():
@@ -725,7 +752,7 @@ func _on_connected_to_server() -> void:
 
 
 func _on_connection_failed() -> void:
-	_abort("连接失败，请检查主机 IP、防火墙和是否同一局域网")
+	_abort("连接失败：请检查主机 IP 与端口、防火墙 UDP 放行，或确认双方在同一局域网")
 
 
 func _on_server_disconnected() -> void:

@@ -2,6 +2,7 @@ extends Node
 ## 进阶玩法回归：难度缩放、波次通关、每局目标与新增界面入口。
 
 const GameScript := preload("res://scripts/game.gd")
+const MainScript := preload("res://scripts/main.gd")
 const UIScript := preload("res://scripts/ui.gd")
 const WeaponArt := preload("res://scripts/weapon_art.gd")
 
@@ -20,6 +21,14 @@ func _expect(condition: bool, message: String) -> void:
 	else:
 		failures += 1
 		printerr("FAIL: ", message)
+
+
+# 页面切换依赖补间动画，按真实帧等待目标页隐藏，避免机器繁忙时固定等待时间不够。
+func _wait_page_closed(page: Control, seconds := 1.5) -> bool:
+	var deadline := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while page.visible and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	return not page.visible
 
 
 func _find_label(node: Node, text: String) -> bool:
@@ -787,6 +796,10 @@ func _find_button_text(node: Node, text: String) -> bool:
 	return false
 
 
+func _audio_button_matches(state: bool, button: Button, on: bool, text: String) -> bool:
+	return state and button.button_pressed == on and button.text == Locale.t(text)
+
+
 func _card_click_through(node: Node) -> bool:
 	for child in node.get_children():
 		if child is Control and not (child is BaseButton):
@@ -972,6 +985,55 @@ func _test_ui() -> void:
 	ui.hide_lan_exit_confirm()
 	ui.set_self_paused(false)
 
+	# 局内音频：暂停与联机菜单的按钮引用全部保留，连续点击时文案和状态同步。
+	var old_sfx := bool(Save.data.get("sfx", true))
+	var old_music := String(Save.data.get("music", "auto"))
+	_expect(ui.sfx_buttons.size() == 3 and ui.music_buttons.size() == 2,
+		"大厅/暂停/联机音效按钮与两个局内音乐按钮均已注册")
+	ui._save["sfx"] = true
+	ui._sync_sfx_buttons()
+	var sfx_events: Array = []
+	ui.sfx_toggled.connect(func(on: bool): sfx_events.append(on))
+	var pause_sfx: Button = ui.sfx_buttons[1]
+	pause_sfx.pressed.emit()
+	var all_sfx_off := sfx_events == [false]
+	for button in ui.sfx_buttons:
+		all_sfx_off = _audio_button_matches(all_sfx_off, button, false, "音效 关")
+	_expect(all_sfx_off, "暂停菜单关闭音效后所有按钮显示音效关")
+	pause_sfx.pressed.emit()
+	var all_sfx_on := sfx_events == [false, true]
+	for button in ui.sfx_buttons:
+		all_sfx_on = _audio_button_matches(all_sfx_on, button, true, "音效 开")
+	_expect(all_sfx_on, "同一音效按钮再次点击可恢复并显示音效开")
+
+	ui._save["music"] = "auto"
+	ui._sync_music_buttons()
+	ui._fill_music_pickers()
+	var music_events: Array = []
+	ui.music_change_requested.connect(func(id: String): music_events.append(id))
+	var pause_music: Button = ui.music_buttons[0]
+	pause_music.pressed.emit()
+	var all_music_off := music_events == ["off"]
+	for button in ui.music_buttons:
+		all_music_off = _audio_button_matches(all_music_off, button, false, "音乐 关")
+	for picker in ui.music_pickers:
+		all_music_off = all_music_off and picker.selected == 0
+	_expect(all_music_off, "局内音乐关闭后按钮与曲目下拉同步")
+	pause_music.pressed.emit()
+	var all_music_on := music_events == ["off", "auto"]
+	for button in ui.music_buttons:
+		all_music_on = _audio_button_matches(all_music_on, button, true, "音乐 开")
+	for picker in ui.music_pickers:
+		all_music_on = all_music_on and picker.selected == 1
+	_expect(all_music_on, "局内音乐可再次开启且不改音效按钮")
+	ui._save["sfx"] = old_sfx
+	ui._save["music"] = old_music
+	Save.data.sfx = old_sfx
+	Save.data.music = old_music
+	ui._sync_sfx_buttons()
+	ui._sync_music_buttons()
+	ui._fill_music_pickers()
+
 	var card: Button = ui._card_button({"cls": "passive", "kind": "被动", "name": "致命",
 		"desc": "暴击伤害 +30%", "lv": "Lv0 → 1"})
 	_expect(card.action_mode == BaseButton.ACTION_MODE_BUTTON_PRESS, "强化卡按下立即响应")
@@ -1037,22 +1099,22 @@ func _test_ui() -> void:
 	ui.show_title(Save.data)
 	ui.show_settings()
 	var settings_back := ui.back()
-	await get_tree().create_timer(0.24).timeout
-	_expect(settings_back and not ui.settings_panel.visible, "Esc 从设置页返回大厅")
+	var settings_closed := await _wait_page_closed(ui.settings_panel)
+	_expect(settings_back and settings_closed, "Esc 从设置页返回大厅")
 	ui.show_title(Save.data)
 	ui.show_accounts()
 	ui.show_delete_account()
 	var delete_back := ui.back()
-	await get_tree().create_timer(0.24).timeout
-	_expect(delete_back and not ui.delete_panel.visible and ui.account_panel.visible, "Esc 先关闭注销确认并回到账号页")
+	var delete_closed := await _wait_page_closed(ui.delete_panel)
+	_expect(delete_back and delete_closed and ui.account_panel.visible, "Esc 先关闭注销确认并回到账号页")
 	var account_back := ui.back()
-	await get_tree().create_timer(0.24).timeout
-	_expect(account_back and not ui.account_panel.visible, "再按 Esc 从账号页返回大厅")
+	var account_closed := await _wait_page_closed(ui.account_panel)
+	_expect(account_back and account_closed, "再按 Esc 从账号页返回大厅")
 	_expect(not ui.back(), "大厅没有子页面时 Esc 不改变界面")
 	ui.show_records()
 	var records_back := ui.back()
-	await get_tree().create_timer(0.24).timeout
-	_expect(records_back and not ui.records_panel.visible, "Esc 从作战记录返回大厅")
+	var records_closed := await _wait_page_closed(ui.records_panel)
+	_expect(records_back and records_closed, "Esc 从作战记录返回大厅")
 
 	var hard_row: Control = ui._record_row({"at": 0, "minutes": 5, "kills": 3, "levels": {}, "difficulty": "nightmare", "boss": false})
 	var row_text := ""
@@ -1205,6 +1267,37 @@ func _test_audio_effects() -> void:
 	Audio._last_ms.erase("hover")
 	Audio.play("hover")
 	_expect(Audio._idx != idx_after_first, "节流窗口过后 hover 可再次播放")
+	# 音效与局内音乐互不影响：音效关闭仍可播音乐，音乐关闭仍可播音效。
+	var old_sfx := bool(Save.data.get("sfx", true))
+	var old_music := String(Save.data.get("music", "auto"))
+	Audio.stop_music()
+	Save.data.sfx = false
+	Save.data.music = "auto"
+	Audio.start_music()
+	_expect(Audio._music_player != null and Audio._music_player.playing, "音效关闭时局内音乐仍可播放")
+	var muted_idx: int = Audio._idx
+	Audio.play("click")
+	_expect(Audio._idx == muted_idx, "音效关闭时游戏音效保持静音")
+	Audio.stop_music()
+	Save.data.sfx = true
+	Save.data.music = "off"
+	Audio.start_music()
+	_expect(not Audio._music_player.playing, "音乐关闭时不依赖音效状态启动")
+	var sound_on_idx: int = Audio._idx
+	Audio.play("click")
+	_expect(Audio._idx != sound_on_idx, "音乐关闭时游戏音效仍可播放")
+	var main = MainScript.new()
+	var paused_game = GameScript.new()
+	paused_game.visible = true
+	paused_game.state = "paused"
+	main.game = paused_game
+	main._on_music_changed("auto")
+	_expect(Audio._music_player != null and Audio._music_player.playing, "暂停菜单中关闭后再开启音乐会立即恢复")
+	main.free()
+	paused_game.free()
+	Audio.stop_music()
+	Save.data.sfx = old_sfx
+	Save.data.music = old_music
 	# 关键接入点抽查：三个脚本中存在对应触发调用。
 	var game_src: String = (load("res://scripts/game.gd") as Script).source_code
 	_expect(game_src.contains('Audio.play("crit" if crit else "hit")'), "暴击命中使用专属音效")
@@ -1222,6 +1315,9 @@ func _test_audio_effects() -> void:
 	_expect(main_src.contains('Audio.play("achieve")'), "成就达成使用专属音效")
 	_expect(main_src.contains('Audio.play("milestone")'), "里程碑奖励使用专属音效")
 	_expect(main_src.contains('Audio.play("buy")'), "大厅购买使用专属音效")
+	var sfx_handler := main_src.get_slice("func _on_sfx_toggled", 1).get_slice("func _on_music_changed", 0)
+	_expect(not sfx_handler.contains("Audio.start_music") and not sfx_handler.contains("Audio.stop_music"),
+		"音效开关不再启动或停止局内音乐")
 	var ui_src: String = (load("res://scripts/ui.gd") as Script).source_code
 	_expect(ui_src.contains('Audio.play("page")'), "页面切换使用专属音效")
 	_expect(ui_src.contains('Audio.play("hover")') and ui_src.contains("_hover_blip"), "按钮悬停使用专属轻响")

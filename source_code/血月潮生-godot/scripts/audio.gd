@@ -129,7 +129,7 @@ func _music_choice() -> String:
 
 # 对局开始播放音乐：同一曲目继续播不打断，换曲目无缝切换。
 func start_music() -> void:
-	if _music_player == null or not enabled():
+	if _music_player == null:
 		return
 	var id := _music_choice()
 	if id.is_empty():
@@ -155,7 +155,7 @@ func set_music_mode(_mode: String) -> void:
 
 # 播放完毕（列表循环/随机模式）自动接续下一首；单曲循环由流自身循环不触发此信号。
 func _on_music_finished() -> void:
-	if not enabled() or _music_player == null:
+	if _music_player == null:
 		return
 	var ids := _music_streams.keys()
 	if ids.is_empty() or _music_player.stream == null:

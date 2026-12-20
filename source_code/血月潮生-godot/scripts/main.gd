@@ -584,23 +584,18 @@ func _on_altar_nearby(near: bool) -> void:
 
 
 func _on_sfx_toggled(on: bool) -> void:
+	# 只控制游戏音效，局内音乐由音乐开关与曲目选择独立控制。
 	Save.data.sfx = on
 	Save.save_to_disk()
-	# 音效总开关同时控制局内音乐：关闭立即静音，开启在对局中即时恢复。
-	if on:
-		if game.visible and game.state == "playing":
-			Audio.start_music()
-	else:
-		Audio.stop_music()
 
 
 func _on_music_changed(id: String) -> void:
-	# 音乐选择即时生效并持久化；对局中切换曲目无缝生效，关闭立即静音。
+	# 音乐选择即时生效并持久化；对局与暂停菜单中都可恢复，关闭立即静音。
 	Save.data.music = id
 	Save.save_to_disk()
 	if id == "off":
 		Audio.stop_music()
-	elif game.visible and game.state == "playing":
+	elif game.visible and game.state in ["playing", "paused"]:
 		Audio.start_music()
 
 

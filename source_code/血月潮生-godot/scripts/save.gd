@@ -4,7 +4,7 @@ extends Node
 signal save_failed(message: String)
 signal milestone_reached(difficulty: String, count: int, gold: int)
 
-const SAVE_VERSION := 7
+const SAVE_VERSION := 9
 const MAX_SAVE_BYTES := 4 * 1024 * 1024
 const MAX_RECORDS := 300
 const MAX_RESUMES := 20

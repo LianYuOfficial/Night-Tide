@@ -106,6 +106,9 @@ func _test_first_run_requires_account() -> void:
 	var created = store.register_account("新玩家")
 	_expect(bool(created.ok) and store.has_account() and store.current_name == "新玩家", "创建账号后才能开始游戏")
 	_expect(int(_json(store.accounts_path).get("accounts", {}).get("新玩家", {}).get("gold", -1)) == 0, "新账号写入存档")
+	_expect(not store.data.has("game_id") and not store.data.has("social_token"), "新账号不包含线上社交字段")
+	_expect(not _json(store.accounts_path).accounts["新玩家"].has("game_id")
+		and not _json(store.accounts_path).accounts["新玩家"].has("social_token"), "账号存档不包含线上社交字段")
 	store.queue_free()
 
 
@@ -137,7 +140,8 @@ func _test_v1_migration() -> void:
 		"accounts": {
 			"迁移玩家": {
 				"gold": "bad", "best": 12.5, "chars": ["shadow", "invalid"],
-				"up": {"dmg": 999}, "language": "en"
+				"up": {"dmg": 999}, "language": "en",
+				"game_id": "BM-1234-5678", "social_token": "0123456789abcdef0123456789abcdef"
 			}
 		}
 	}
@@ -149,6 +153,9 @@ func _test_v1_migration() -> void:
 	_expect(store.data.language == "en", "语言设置迁移")
 	_expect(int(_json(store.accounts_path).version) == SaveScript.SAVE_VERSION, "v1 自动升级为 v2")
 	_expect(int(_json(store.accounts_path + ".bak").version) == 1, "迁移前保留原始有效备份")
+	_expect(not store.data.has("game_id") and not store.data.has("social_token"), "旧账号升级时移除线上社交字段")
+	_expect(not _json(store.accounts_path).accounts["迁移玩家"].has("game_id")
+		and not _json(store.accounts_path).accounts["迁移玩家"].has("social_token"), "迁移后的存档已清除线上社交字段")
 	store.queue_free()
 
 

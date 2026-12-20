@@ -191,8 +191,8 @@ var help_panel: Control
 var help_body: RichTextLabel
 var settings_panel: Control
 var language_picker: OptionButton
-var sfx_btn: Button
-var pause_sfx_btn: Button
+var sfx_buttons: Array = []
+var music_buttons: Array = []
 var music_pickers: Array = []
 var music_mode_pickers: Array = []
 var track_detail: Label
@@ -245,6 +245,7 @@ var lan_ip_label: Label
 var lan_ip_input: LineEdit
 var lan_host_btn: Button
 var lan_join_btn: Button
+var lan_event_title: Label
 var lan_room_info: Label
 var lan_players_box: VBoxContainer
 var lan_ready_btn: Button
@@ -253,7 +254,6 @@ var lan_difficulty_buttons: Array = []
 var lan_char_buttons: Array = []
 var lan_gate_label: Label
 var lan_status: Label
-var lan_status_card: PanelContainer
 var lan_event_log: VBoxContainer
 var lan_banner: PanelContainer
 var lan_banner_label: Label
@@ -1149,6 +1149,7 @@ func _build_lan_exit() -> void:
 func show_lan_exit_confirm() -> void:
 	set_self_paused(self_paused)
 	_sync_sfx_buttons()
+	_sync_music_buttons()
 	_fill_music_pickers()
 	_fill_music_mode_pickers()
 	_animate_page_enter(lan_exit_screen)
@@ -1291,7 +1292,7 @@ func _build_title() -> void:
 	start_btn = _title_button("开 始 游 戏", true)
 	start_btn.pressed.connect(func(): start_pressed.emit())
 	right.add_child(start_btn)
-	var lan := _title_button("联机合作")
+	var lan := _title_button("局域网联机")
 	lan.pressed.connect(show_lan)
 	right.add_child(lan)
 	var shop := _title_button("商店")
@@ -1392,10 +1393,11 @@ func _build_settings() -> void:
 	vb.add_child(language_picker)
 
 	vb.add_child(_label("音效", 13, C_GOLD))
-	sfx_btn = _button("音效 开", 14, 0)
-	sfx_btn.toggle_mode = true
-	sfx_btn.pressed.connect(_on_sfx_button)
-	vb.add_child(sfx_btn)
+	var sfx_button := _button("音效 开", 14, 0)
+	sfx_button.toggle_mode = true
+	sfx_button.pressed.connect(_on_sfx_button)
+	sfx_buttons.append(sfx_button)
+	vb.add_child(sfx_button)
 
 	vb.add_child(_label("局内音乐", 13, C_GOLD))
 	vb.add_child(_make_music_picker())
@@ -1440,9 +1442,7 @@ func _build_settings() -> void:
 
 func show_settings() -> void:
 	language_picker.select(Locale.index_of(Locale.current))
-	var on := bool(_save.get("sfx", true))
-	sfx_btn.button_pressed = on
-	sfx_btn.text = Locale.t("音效 开" if on else "音效 关")
+	_sync_sfx_buttons()
 	_fill_music_pickers()
 	_open_title_page(settings_panel)
 
@@ -1540,7 +1540,10 @@ func _on_music_selected(index: int) -> void:
 		var tracks: Array = Audio.music_tracks()
 		if index - 2 < tracks.size():
 			id = String(tracks[index - 2])
+	_save["music"] = id
 	music_change_requested.emit(id)
+	_sync_music_buttons()
+	_fill_music_pickers()
 
 
 func _on_music_mode_selected(index: int) -> void:
@@ -1669,10 +1672,8 @@ func refresh_hub(save: Dictionary) -> void:
 		var c: Dictionary = Data.CHARACTERS[id]
 		char_box.add_child(_build_char_card(id, c, chars.has(id), String(save.get("last_char", "shadow")) == id))
 	_layout_title.call_deferred()
-	if sfx_btn != null:
-		var on := bool(save.get("sfx", true))
-		sfx_btn.button_pressed = on
-		sfx_btn.text = Locale.t("音效 开" if on else "音效 关")
+	_sync_sfx_buttons()
+	_sync_music_buttons()
 	var current_diff := String(save.get("difficulty", "normal"))
 	var account_level := int(save.get("best_level", 1))
 	for i in difficulty_buttons.size():
@@ -3237,10 +3238,18 @@ func _build_lan() -> void:
 
 	var cc := _center(lan_panel)
 	var vb := _panel(620, cc)
-	vb.add_child(_label("局 域 网 合 作", 22, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_label("局 域 网 联 机", 22, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	lan_account_label = _label("", 13, C_CYAN, HORIZONTAL_ALIGNMENT_CENTER)
 	vb.add_child(lan_account_label)
+	var lan_hint := _label("同一路由器或热点下的双人合作；异地好友请在「好友」页聊天", 11, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	lan_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(lan_hint)
+	# 状态提示放在操作区上方，用纯文字呈现，避免底部多出一条像按钮的长条。
+	lan_status = _label("", 12, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	lan_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(lan_status)
 
+	# 未进房只显示局域网操作：主机建房后把本机 IP 告诉好友，好友输入 IP 加入。
 	lan_connect_box = VBoxContainer.new()
 	lan_connect_box.add_theme_constant_override("separation", 10)
 	vb.add_child(lan_connect_box)
@@ -3248,9 +3257,10 @@ func _build_lan() -> void:
 	lan_ip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lan_connect_box.add_child(lan_ip_label)
 	lan_host_btn = _button("创建房间（你当主机）", 14, 0, true)
+	lan_host_btn.custom_minimum_size.y = 48
 	lan_host_btn.pressed.connect(_on_lan_host_button)
 	lan_connect_box.add_child(lan_host_btn)
-	lan_connect_box.add_child(_label("或者输入好友主机的 IP 加入", 12, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	lan_connect_box.add_child(_label("或者输入主机 IP 加入好友的房间", 12, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	lan_ip_input = LineEdit.new()
 	lan_ip_input.placeholder_text = "例如 192.168.1.23；本机测试用 127.0.0.1"
 	lan_ip_input.custom_minimum_size = Vector2(0, 44)
@@ -3262,9 +3272,13 @@ func _build_lan() -> void:
 	lan_join_btn = _button("加入房间", 14, 0)
 	lan_join_btn.pressed.connect(_on_lan_join_button)
 	lan_connect_box.add_child(lan_join_btn)
-	var back := _button("返回大厅", 13, 140)
+	lan_connect_box.add_child(_label("主机把上面的本机 IP 念给好友即可", 11, C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var back_wrap := CenterContainer.new()
+	lan_connect_box.add_child(back_wrap)
+	var back := _button("返回大厅", 13, 180)
 	back.pressed.connect(_on_lan_back)
-	lan_connect_box.add_child(back)
+	back_wrap.add_child(back)
 
 	lan_room_box = VBoxContainer.new()
 	lan_room_box.visible = false
@@ -3334,23 +3348,17 @@ func _build_lan() -> void:
 	leave.pressed.connect(func(): lan_leave_requested.emit())
 	lan_room_box.add_child(leave)
 
-	vb.add_child(_label("房间动态", 12, C_DIM))
+	lan_event_title = _label("房间动态", 12, C_DIM)
+	vb.add_child(lan_event_title)
 	lan_event_log = VBoxContainer.new()
 	lan_event_log.add_theme_constant_override("separation", 4)
 	vb.add_child(lan_event_log)
-
-	lan_status_card = PanelContainer.new()
-	lan_status_card.add_theme_stylebox_override("panel", _sb(Color(1, 1, 1, 0.04), 10, C_LINE))
-	vb.add_child(lan_status_card)
-	lan_status = _label("", 13, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	lan_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lan_status_card.add_child(lan_status)
 
 
 func show_lan() -> void:
 	lan_account_label.text = Locale.t("当前账号：%s · 角色：%s") % [Save.current_name, Locale.t(String(Data.CHARACTERS[Save.data.last_char].name))]
 	lan_ip_label.text = Locale.t("本机 IP：%s") % Net.local_ips_text()
-	lan_status.text = Locale.t("两台电脑需连接同一路由器或热点")
+	lan_status.text = Locale.t("同一网络输入主机 IP 即可加入")
 	lan_host_btn.disabled = false
 	lan_join_btn.disabled = false
 	_open_title_page(lan_panel)
@@ -3362,14 +3370,28 @@ func show_lan() -> void:
 func set_lan_connected(connected: bool, hosting: bool) -> void:
 	lan_connect_box.visible = not connected
 	lan_room_box.visible = connected
+	lan_event_title.visible = connected
+	lan_event_log.visible = connected
 	if connected:
-		lan_room_info.text = Locale.t("你是主机 · 好友输入本机 IP 加入" if hosting else "你已加入好友的房间")
+		refresh_lan_room_info()
 		lan_ip_label.text = Locale.t("本机 IP：%s") % Net.local_ips_text()
 	else:
 		lan_ready = false
 		lan_ready_btn.text = Locale.t("准备")
 		lan_host_btn.disabled = false
 		lan_join_btn.disabled = false
+
+
+# 房间顶部说明：只保留局域网直连提示。
+func refresh_lan_room_info() -> void:
+	if lan_room_info == null:
+		return
+	if not Net.connected:
+		lan_room_info.text = ""
+	elif Net.hosting:
+		lan_room_info.text = Locale.t("你是主机 · 好友输入本机 IP 加入")
+	else:
+		lan_room_info.text = Locale.t("你已加入好友的房间")
 
 
 func refresh_lan_players(roster: Dictionary) -> void:
@@ -3450,12 +3472,8 @@ func _refresh_lan_gate(roster: Dictionary) -> String:
 
 func lan_feedback(message: String, is_error := false) -> void:
 	lan_status.text = Locale.t(message)
-	var tint := Color("ff6b7f") if is_error else C_TEXT
+	var tint := Color("ff6b7f") if is_error else C_DIM
 	lan_status.add_theme_color_override("font_color", tint)
-	if lan_status_card != null:
-		var border := Color("ff6b7f") if is_error else Color(1, 1, 1, 0.14)
-		var bg := Color(0.32, 0.05, 0.10, 0.55) if is_error else Color(1, 1, 1, 0.04)
-		lan_status_card.add_theme_stylebox_override("panel", _sb(bg, 10, border))
 	if is_error and not Net.connected:
 		lan_host_btn.disabled = false
 		lan_join_btn.disabled = false
@@ -3873,34 +3891,58 @@ func _build_pause() -> void:
 	vb.add_child(b2)
 
 
-# 局内音频设置块：音效开关 + 曲目选择 + 播放模式，暂停与联机菜单复用。
+# 局内音频设置块：音效与音乐独立开关，曲目选择和播放模式在下方单独调整。
 func _build_audio_settings(vb: VBoxContainer) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_child(box)
 	box.add_child(_label("设 置", 13, C_GOLD))
-	pause_sfx_btn = _button("音效 开", 13, 0)
-	pause_sfx_btn.toggle_mode = true
-	pause_sfx_btn.pressed.connect(_on_sfx_button)
-	box.add_child(pause_sfx_btn)
+	var sfx_button := _button("音效 开", 13, 0)
+	sfx_button.toggle_mode = true
+	sfx_button.pressed.connect(_on_sfx_button)
+	sfx_buttons.append(sfx_button)
+	box.add_child(sfx_button)
+	var music_button := _button("音乐 开", 13, 0)
+	music_button.toggle_mode = true
+	music_button.pressed.connect(_on_music_button)
+	music_buttons.append(music_button)
+	box.add_child(music_button)
 	box.add_child(_make_music_picker())
 	box.add_child(_make_music_mode_picker())
 
 
-# 同步所有音效开关按钮的按压态与文案。
+# 大厅、暂停与联机菜单的音效按钮全部同步，避免后创建的按钮覆盖引用。
 func _sync_sfx_buttons() -> void:
 	var on := bool(_save.get("sfx", true))
-	if sfx_btn != null and is_instance_valid(sfx_btn):
-		sfx_btn.button_pressed = on
-		sfx_btn.text = Locale.t("音效 开" if on else "音效 关")
-	if pause_sfx_btn != null and is_instance_valid(pause_sfx_btn):
-		pause_sfx_btn.button_pressed = on
-		pause_sfx_btn.text = Locale.t("音效 开" if on else "音效 关")
+	for button in sfx_buttons:
+		if is_instance_valid(button):
+			button.button_pressed = on
+			button.text = Locale.t("音效 开" if on else "音效 关")
+
+
+# 音乐开关沿用 music=off/auto，不改变音效状态。
+func _sync_music_buttons() -> void:
+	var on := String(_save.get("music", "auto")) != "off"
+	for button in music_buttons:
+		if is_instance_valid(button):
+			button.button_pressed = on
+			button.text = Locale.t("音乐 开" if on else "音乐 关")
+
+
+func _on_music_button() -> void:
+	var on := String(_save.get("music", "auto")) == "off"
+	var id := "auto" if on else "off"
+	_save["music"] = id
+	music_change_requested.emit(id)
+	_sync_music_buttons()
+	_fill_music_pickers()
+	Audio.play("toggle")
 
 
 func show_pause() -> void:
 	_sync_sfx_buttons()
+	_sync_music_buttons()
 	_fill_music_pickers()
 	_fill_music_mode_pickers()
 	_animate_page_enter(pause_screen)

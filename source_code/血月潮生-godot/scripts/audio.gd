@@ -13,6 +13,9 @@ var _last_ms := {}
 
 # —— 局内背景音乐（assets/music/dream_*.ogg，源自 B 站梦核神曲合集）——
 const MUSIC_VOLUME_DB := -14.0
+# 音效 / 音乐默认音量（0-100），实际音量由设置页滑条覆盖并写入存档。
+const DEFAULT_SFX_VOLUME := 80
+const DEFAULT_MUSIC_VOLUME := 70
 # 播放模式：loop 列表循环 / random 随机 / single 单曲循环。
 const MUSIC_MODES := ["loop", "random", "single"]
 # 曲目元信息：曲名与原作者为采集确认信息，作者为空表示待考。
@@ -53,14 +56,53 @@ func init() -> void:
 		_players.append(p)
 	_build_library()
 	_build_music()
+	apply_volumes()
 
 
 func enabled() -> bool:
 	return bool(Save.data.get("sfx", true))
 
 
+# ============================ 音量 ============================
+# 音效音量：0-100 存档值换算成 0-1，滑条手动调节。
+func sfx_volume() -> float:
+	return clampf(float(Save.data.get("sfx_volume", DEFAULT_SFX_VOLUME)) / 100.0, 0.0, 1.0)
+
+
+func music_volume() -> float:
+	return clampf(float(Save.data.get("music_volume", DEFAULT_MUSIC_VOLUME)) / 100.0, 0.0, 1.0)
+
+
+# 线性音量转分贝：0 直接静音，避免 log(0)。
+func _volume_db(linear: float, base_db := 0.0) -> float:
+	if linear <= 0.001:
+		return -80.0
+	return base_db + linear_to_db(linear)
+
+
+# 把存档里的音量应用到所有播放器；滑条改动后立即调用即可实时听到变化。
+func apply_volumes() -> void:
+	var db := _volume_db(sfx_volume())
+	for p in _players:
+		if is_instance_valid(p):
+			p.volume_db = db
+	if _music_player != null:
+		_music_player.volume_db = _volume_db(music_volume(), MUSIC_VOLUME_DB)
+
+
+# 设置页滑条回调：写存档并立刻生效；0 视为静音。
+func set_sfx_volume(percent: float) -> void:
+	Save.data.sfx_volume = int(clampf(round(percent), 0.0, 100.0))
+	apply_volumes()
+
+
+func set_music_volume(percent: float) -> void:
+	Save.data.music_volume = int(clampf(round(percent), 0.0, 100.0))
+	apply_volumes()
+
+
 func play(name: String) -> void:
-	if not _ready_done or not enabled():
+	if not _ready_done or not enabled() or sfx_volume() <= 0.001:
 		return
 	if not _cache.has(name):
 		return

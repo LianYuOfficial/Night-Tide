@@ -57,6 +57,9 @@ func _new_profile() -> Dictionary:
 		"last_char": "shadow",
 		"up": {},
 		"sfx": true,
+		# 手动音量档位（0-100）：音效与局内音乐各自独立。
+		"sfx_volume": 80,
+		"music_volume": 70,
 		"language": "zh_CN",
 		"difficulty": "normal",
 		"records": [],
@@ -144,6 +147,8 @@ func _normalise_profile(raw) -> Dictionary:
 				upgrades[meta.id] = _safe_int(profile.up[meta.id], 0, 0, int(meta.max))
 	profile.up = upgrades
 	profile.sfx = profile.sfx if typeof(profile.sfx) == TYPE_BOOL else true
+	profile.sfx_volume = _safe_int(profile.sfx_volume, 80, 0, 100)
+	profile.music_volume = _safe_int(profile.music_volume, 70, 0, 100)
 	profile.language = String(profile.language) if LANGUAGES.has(String(profile.language)) else "zh_CN"
 	profile.difficulty = _valid_difficulty(profile.difficulty)
 	profile.records = _normalise_records(profile.records)

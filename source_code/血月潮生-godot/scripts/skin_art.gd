@@ -1,11 +1,23 @@
 extends RefCounted
 ## 皮肤外观：游戏内玩家与大厅预览共用同一份写实贴图，保证预览与实际表现完全一致。
 
-# 写实皮肤素材（512×512 RGBA）：经典核心 / 橘猫 / 巧克力小狗。
+# 写实皮肤素材（512×512 RGBA）：经典核心 / 橘猫 / 巧克力小狗 / 兔子 / 狐狸 / 仓鼠。
 const SKIN_TEXTURES := {
 	"classic": preload("res://assets/icons/skins/classic.png"),
 	"cat": preload("res://assets/icons/skins/cat.png"),
 	"dog": preload("res://assets/icons/skins/dog.png"),
+	"rabbit": preload("res://assets/icons/skins/rabbit.png"),
+	"fox": preload("res://assets/icons/skins/fox.png"),
+	"hamster": preload("res://assets/icons/skins/hamster.png"),
+}
+# 各皮肤的贴图染色：深色毛发在暗场景里补亮度，白毛皮肤略微压亮避免糊成一团。
+const SKIN_TINT := {
+	"classic": Color(1.0, 1.0, 1.0),
+	"cat": Color(1.18, 1.15, 1.12),
+	"dog": Color(1.18, 1.15, 1.12),
+	"rabbit": Color(0.95, 0.96, 1.0),
+	"fox": Color(1.06, 1.03, 1.0),
+	"hamster": Color(1.08, 1.05, 1.0),
 }
 # 贴图本体约占画面 85%，46 倍缩放下主体直径≈39px，略大于旧模型便于战斗辨识。
 const SPRITE_SPAN := 46.0
@@ -22,10 +34,8 @@ static func draw_ball(canvas: CanvasItem, skin_id: String, center: Vector2, scal
 	var tex: Texture2D = SKIN_TEXTURES.get(skin_id)
 	if tex != null:
 		var span := SPRITE_SPAN * scale
-		var tint := Color(1, 1, 1, alpha)
-		if skin_id != "classic":
-			# 深色毛发在暗场景里补一点亮度，避免只剩剪影。
-			tint = Color(1.18, 1.15, 1.12, alpha)
+		var base: Color = SKIN_TINT.get(skin_id, Color(1, 1, 1))
+		var tint := Color(base.r, base.g, base.b, alpha)
 		canvas.draw_texture_rect(tex, Rect2(center - Vector2(span, span) * 0.5, Vector2(span, span)), false, tint)
 		if skin_id == "classic":
 			# 核心皮肤保留朝向指示：前端一颗高亮能量点。

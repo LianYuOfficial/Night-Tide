@@ -41,6 +41,9 @@ signal language_change_requested(code: String)
 signal quit_game_pressed
 
 const C_LINE := Color(1, 1, 1, 0.10)
+# 侧边提示条的默认水平位置（贴屏幕右下角，右侧留 18px 安全边距）。
+const TOAST_REST_LEFT := -318.0
+const TOAST_REST_RIGHT := -18.0
 const PAGE_ENTER_TIME := 0.22
 const PAGE_EXIT_TIME := 0.16
 const BUTTON_HOVER_TIME := 0.16
@@ -144,6 +147,7 @@ var boss_name_label: Label
 var toast_label: Label
 var toast_panel: PanelContainer
 var toast_t := 0.0
+var _toast_tween: Tween
 
 var levelup: Control
 var card_row: HBoxContainer
@@ -193,6 +197,12 @@ var settings_panel: Control
 var language_picker: OptionButton
 var sfx_buttons: Array = []
 var music_buttons: Array = []
+var sfx_sliders: Array = []
+var music_sliders: Array = []
+var sfx_volume_labels: Array = []
+var music_volume_labels: Array = []
+var _volume_save_t := 0.0
+var _volume_dirty := false
 var music_pickers: Array = []
 var music_mode_pickers: Array = []
 var track_detail: Label
@@ -312,6 +322,11 @@ func _process(delta: float) -> void:
 		toast_t -= delta
 		if toast_t <= 0.0 and toast_panel != null:
 			toast_panel.visible = false
+	if _volume_dirty:
+		_volume_save_t -= delta
+		if _volume_save_t <= 0.0:
+			_volume_dirty = false
+			Save.save_to_disk()
 	if loading_screen != null and loading_screen.visible:
 		loading_value = minf(92.0, loading_value + delta * 70.0)
 		loading_bar.value = loading_value
@@ -817,19 +832,20 @@ func _build_hud() -> void:
 	boss_bar = pb2
 
 	# 血月祭坛购买面板：靠近祭坛时出现在底部中央，离开后自动隐藏。
+	# 尺寸只按标题 + 一排购买按钮收紧，避免面板铺开过大挡住战场。
 	altar_wrap = PanelContainer.new()
 	altar_wrap.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	altar_wrap.offset_left = -320
-	altar_wrap.offset_right = 320
-	altar_wrap.offset_top = -178
+	altar_wrap.offset_left = -262
+	altar_wrap.offset_right = 262
+	altar_wrap.offset_top = -96
 	altar_wrap.offset_bottom = -14
 	altar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	altar_wrap.visible = false
 	var altar_style := _sb(Color(0.045, 0.05, 0.09, 0.96), 12, C_BLOOD)
-	altar_style.content_margin_left = 14
-	altar_style.content_margin_right = 14
-	altar_style.content_margin_top = 10
-	altar_style.content_margin_bottom = 10
+	altar_style.content_margin_left = 12
+	altar_style.content_margin_right = 12
+	altar_style.content_margin_top = 9
+	altar_style.content_margin_bottom = 9
 	altar_wrap.add_theme_stylebox_override("panel", altar_style)
 	hud.add_child(altar_wrap)
 	var altar_vb := VBoxContainer.new()
@@ -1041,30 +1057,38 @@ func _slot_chip(name: String, lv: String, col: Color) -> Control:
 
 
 # 全局长条提示：大厅与局内都能看到，避免局内 HUD 隐藏时提示丢失。
+# 贴在屏幕右下角（侧边），不再与底部居中的血月祭坛面板、升级卡片抢同一块画面。
 func _build_toast() -> void:
 	toast_panel = PanelContainer.new()
-	toast_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	toast_panel.offset_left = -360
-	toast_panel.offset_right = 360
-	toast_panel.offset_top = -132
-	toast_panel.offset_bottom = -86
+	toast_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	toast_panel.offset_left = TOAST_REST_LEFT
+	toast_panel.offset_right = TOAST_REST_RIGHT
+	toast_panel.offset_top = -88
+	toast_panel.offset_bottom = -48
+	toast_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	toast_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.z_index = 100
 	toast_panel.visible = false
 	toast_panel.add_theme_stylebox_override("panel", _toast_style(C_GOLD))
 	root.add_child(toast_panel)
-	toast_label = _label("", 15, C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	toast_label = _label("", 13, C_GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast_panel.add_child(toast_label)
 
 
+# 侧边提示卡：左侧一条主色竖条做锚点，深色底 + 轻投影，右对齐文字收在屏幕边缘。
 func _toast_style(accent: Color) -> StyleBoxFlat:
-	var s := _sb(Color(0.045, 0.05, 0.09, 0.96), 12, accent, 1)
-	s.content_margin_left = 26
-	s.content_margin_right = 26
-	s.content_margin_top = 11
-	s.content_margin_bottom = 11
+	var s := _sb(Color(0.045, 0.05, 0.09, 0.95), 10, accent, 1)
+	s.border_width_left = 3
+	s.content_margin_left = 14
+	s.content_margin_right = 12
+	s.content_margin_top = 8
+	s.content_margin_bottom = 8
+	s.shadow_color = Color(0, 0, 0, 0.45)
+	s.shadow_size = 8
+	s.shadow_offset = Vector2(0, 2)
 	return s
 
 
@@ -1077,6 +1101,7 @@ func toast(msg: String) -> void:
 	toast_panel.visible = true
 	toast_label.visible = true
 	toast_t = 2.4
+	_play_toast_anim()
 
 
 # 等级不足等警示用，红色长条更醒目。
@@ -1089,6 +1114,22 @@ func toast_warning(msg: String) -> void:
 	toast_panel.visible = true
 	toast_label.visible = true
 	toast_t = 2.6
+	_play_toast_anim()
+
+
+# 提示淡入并从右侧轻微滑入，避免生硬弹出。
+# 只改 offset 不改 position，保证锚定面板尺寸稳定（改 position 会重算锚点导致高度跑偏）。
+func _play_toast_anim() -> void:
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	toast_panel.modulate.a = 0.0
+	toast_panel.offset_left = TOAST_REST_LEFT + 14.0
+	toast_panel.offset_right = TOAST_REST_RIGHT + 14.0
+	_toast_tween = create_tween()
+	_toast_tween.set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_toast_tween.tween_property(toast_panel, "offset_left", TOAST_REST_LEFT, 0.18)
+	_toast_tween.tween_property(toast_panel, "offset_right", TOAST_REST_RIGHT, 0.18)
+	_toast_tween.tween_property(toast_panel, "modulate:a", 1.0, 0.18)
 
 
 func show_hud() -> void:
@@ -1152,6 +1193,7 @@ func show_lan_exit_confirm() -> void:
 	_sync_music_buttons()
 	_fill_music_pickers()
 	_fill_music_mode_pickers()
+	_sync_volume_sliders()
 	_animate_page_enter(lan_exit_screen)
 
 
@@ -1373,12 +1415,15 @@ func _build_settings() -> void:
 	_page_bg(settings_panel, BgSettings, 0.58)
 
 	var vb := _panel(620, _center(settings_panel))
+	vb.add_theme_constant_override("separation", 12)
 	vb.add_child(_label("设 置", 26, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	vb.add_child(_label("游戏偏好、账号与外观", 12, C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 
-	vb.add_child(_label("界面语言", 13, C_GOLD))
+	# —— 通用卡：界面语言 ——
+	var general_card := _card(vb)
+	general_card.add_child(_card_title("通用", C_CYAN))
 	language_picker = OptionButton.new()
-	language_picker.custom_minimum_size = Vector2(0, 48)
+	language_picker.custom_minimum_size = Vector2(0, 44)
 	language_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	language_picker.add_theme_font_size_override("font_size", 15)
 	language_picker.add_theme_stylebox_override("normal", _sb(Color(1, 1, 1, 0.055), 11, C_LINE))
@@ -1390,27 +1435,29 @@ func _build_settings() -> void:
 		language_picker.add_item(language_name)
 	language_picker.select(Locale.index_of(Locale.current))
 	language_picker.item_selected.connect(_on_language_selected)
-	vb.add_child(language_picker)
+	general_card.add_child(language_picker)
 
-	vb.add_child(_label("音效", 13, C_GOLD))
-	var sfx_button := _button("音效 开", 14, 0)
-	sfx_button.toggle_mode = true
-	sfx_button.pressed.connect(_on_sfx_button)
-	sfx_buttons.append(sfx_button)
-	vb.add_child(sfx_button)
-
-	vb.add_child(_label("局内音乐", 13, C_GOLD))
-	vb.add_child(_make_music_picker())
-	vb.add_child(_make_music_mode_picker())
+	# —— 音频卡：开关 + 音量滑条各占一行，曲目/模式下拉并列收窄 ——
+	var audio_card := _card(vb)
+	audio_card.add_child(_card_title("音频", C_GOLD))
+	audio_card.add_child(_make_audio_row("音效", true))
+	audio_card.add_child(_make_audio_row("音乐", false))
+	var pickers_row := HBoxContainer.new()
+	pickers_row.add_theme_constant_override("separation", 10)
+	pickers_row.add_child(_make_music_picker())
+	pickers_row.add_child(_make_music_mode_picker())
+	audio_card.add_child(pickers_row)
 	track_detail = _label("", 11, C_DIM)
 	track_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(track_detail)
+	audio_card.add_child(track_detail)
 	_fill_music_pickers()
 
-	vb.add_child(_label("账号与外观", 13, C_GOLD))
+	# —— 账号与外观卡：功能入口按钮 ——
+	var account_card := _card(vb)
+	account_card.add_child(_card_title("账号与外观", C_GOLD))
 	var account_row := HBoxContainer.new()
-	account_row.add_theme_constant_override("separation", 12)
-	vb.add_child(account_row)
+	account_row.add_theme_constant_override("separation", 10)
+	account_card.add_child(account_row)
 	var account_btn := _button("账号管理", 14, 0)
 	account_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	account_btn.pressed.connect(show_accounts)
@@ -1421,8 +1468,8 @@ func _build_settings() -> void:
 	account_row.add_child(skin_btn)
 
 	var help_row := HBoxContainer.new()
-	help_row.add_theme_constant_override("separation", 12)
-	vb.add_child(help_row)
+	help_row.add_theme_constant_override("separation", 10)
+	account_card.add_child(help_row)
 	var help_btn := _button("操作说明", 14, 0)
 	help_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	help_btn.pressed.connect(func(): _open_title_page(help_panel))
@@ -1435,6 +1482,7 @@ func _build_settings() -> void:
 	ach_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ach_btn.pressed.connect(show_achievements)
 	help_row.add_child(ach_btn)
+
 	var back := _button("返回大厅", 14, 0, true)
 	back.pressed.connect(func(): _close_title_page(settings_panel))
 	vb.add_child(back)
@@ -1443,7 +1491,9 @@ func _build_settings() -> void:
 func show_settings() -> void:
 	language_picker.select(Locale.index_of(Locale.current))
 	_sync_sfx_buttons()
+	_sync_music_buttons()
 	_fill_music_pickers()
+	_sync_volume_sliders()
 	_open_title_page(settings_panel)
 
 
@@ -1649,15 +1699,6 @@ func _on_char_card(id: String, unlocked: bool) -> void:
 		unlock_requested.emit(id)
 	else:
 		select_char_requested.emit(id)
-
-
-func _on_sfx_button() -> void:
-	var on := not bool(_save.get("sfx", true))
-	_save["sfx"] = on
-	sfx_toggled.emit(on)
-	_sync_sfx_buttons()
-	# 关闭音效时 enabled() 已为 false，静音收场；开启时给出确认轻响。
-	Audio.play("toggle")
 
 
 func refresh_hub(save: Dictionary) -> void:
@@ -3572,10 +3613,10 @@ func _help_text() -> String:
 		"[b]冲刺[/b]  Shift / 空格，或按住角色向外拖拽后松手（0.17 秒无敌突进，冷却 3.4 秒）\n" + \
 		"[b]暂停[/b]  Esc（联机战斗中会打开联机菜单，需再次确认才会离开房间）\n" + \
 		"[b]目标[/b]  15 分钟三阶段：5 分钟精英潮 → 10 分钟血月巨像 → 15 分钟最终巨像；击败最终巨像即通关\n" + \
-		"[b]难度[/b]  大厅可切换 普通 / 困难 / 噩梦，难度越高敌人越强、金币越多\n" + \
+		"[b]难度[/b]  普通为标准体验；困难敌人攻击 ×1.35 且逐分钟变强、被动上限 Lv6；噩梦敌人攻击 ×1.9、武器上限 Lv7 / 被动 Lv5、精英更多。站桩硬吃伤害在困难以上很难活下去\n" + \
 		"[b]全 BOSS[/b]  前 5 分钟正常发育；随后连续击败 5 个血月巨像，再击败第 6 个最终血月立即通关。连战阶段不再出现普通怪或精英\n" + \
 		"[b]本局目标[/b]  每局随机 3 个，完成立刻获得 1 次重掷，结算时额外获得金币\n\n" + \
-		"[b]升级[/b]  拾取蓝色经验结晶 → 三选一强化。武器满 8 级 + 对应被动 3 级 会出现金色进化卡\n" + \
+		"[b]升级[/b]  拾取蓝色经验结晶 → 三选一强化。武器到达该难度上限 + 对应被动 3 级 会出现金色进化卡（普通 Lv8 / 噩梦 Lv7）\n" + \
 		"[b]重掷[/b]  每局 3 次，可以重新抽取三张卡\n" + \
 		"[b]宝箱[/b]  精英与巨像掉落，给金币 + 回血 + 一次强化\n" + \
 		"[b]金币[/b]  局内获得的 ◆ 会永久保留，用在大厅商店买永久强化、解锁角色\n\n" + \
@@ -3891,47 +3932,45 @@ func _build_pause() -> void:
 	vb.add_child(b2)
 
 
-# 局内音频设置块：音效与音乐独立开关，曲目选择和播放模式在下方单独调整。
+# 局内音频设置卡：与大厅设置页同款紧凑行，开关 + 音量滑条一行一个，曲目/模式下拉并列。
 func _build_audio_settings(vb: VBoxContainer) -> void:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(box)
-	box.add_child(_label("设 置", 13, C_GOLD))
-	var sfx_button := _button("音效 开", 13, 0)
-	sfx_button.toggle_mode = true
-	sfx_button.pressed.connect(_on_sfx_button)
-	sfx_buttons.append(sfx_button)
-	box.add_child(sfx_button)
-	var music_button := _button("音乐 开", 13, 0)
-	music_button.toggle_mode = true
-	music_button.pressed.connect(_on_music_button)
-	music_buttons.append(music_button)
-	box.add_child(music_button)
-	box.add_child(_make_music_picker())
-	box.add_child(_make_music_mode_picker())
+	var card := _card(vb)
+	card.add_child(_card_title("音频", C_GOLD))
+	card.add_child(_make_audio_row("音效", true))
+	card.add_child(_make_audio_row("音乐", false))
+	var pickers_row := HBoxContainer.new()
+	pickers_row.add_theme_constant_override("separation", 8)
+	pickers_row.add_child(_make_music_picker())
+	pickers_row.add_child(_make_music_mode_picker())
+	card.add_child(pickers_row)
 
 
-# 大厅、暂停与联机菜单的音效按钮全部同步，避免后创建的按钮覆盖引用。
+# 大厅、暂停与联机菜单的音效开关全部同步，避免后创建的开关覆盖引用。
+# set_pressed_no_signal 不触发 toggled，防止同步时误发音频信号。
 func _sync_sfx_buttons() -> void:
 	var on := bool(_save.get("sfx", true))
-	for button in sfx_buttons:
-		if is_instance_valid(button):
-			button.button_pressed = on
-			button.text = Locale.t("音效 开" if on else "音效 关")
+	for sw in sfx_buttons:
+		if is_instance_valid(sw):
+			sw.set_pressed_no_signal(on)
 
 
 # 音乐开关沿用 music=off/auto，不改变音效状态。
 func _sync_music_buttons() -> void:
 	var on := String(_save.get("music", "auto")) != "off"
-	for button in music_buttons:
-		if is_instance_valid(button):
-			button.button_pressed = on
-			button.text = Locale.t("音乐 开" if on else "音乐 关")
+	for sw in music_buttons:
+		if is_instance_valid(sw):
+			sw.set_pressed_no_signal(on)
 
 
-func _on_music_button() -> void:
-	var on := String(_save.get("music", "auto")) == "off"
+func _on_sfx_toggled(on: bool) -> void:
+	_save["sfx"] = on
+	sfx_toggled.emit(on)
+	_sync_sfx_buttons()
+	# 关闭音效时 enabled() 已为 false，静音收场；开启时给出确认轻响。
+	Audio.play("toggle")
+
+
+func _on_music_toggled(on: bool) -> void:
 	var id := "auto" if on else "off"
 	_save["music"] = id
 	music_change_requested.emit(id)
@@ -3940,11 +3979,154 @@ func _on_music_button() -> void:
 	Audio.play("toggle")
 
 
+# ============================ 卡片与音频行 ============================
+# 分区卡片：半透明圆角底 + 细边框，把同类设置项与功能入口在视觉上分开。
+func _card(vb: VBoxContainer) -> VBoxContainer:
+	var pc := PanelContainer.new()
+	var s := _sb(Color(1, 1, 1, 0.03), 14, C_LINE)
+	s.content_margin_left = 16
+	s.content_margin_right = 16
+	s.content_margin_top = 14
+	s.content_margin_bottom = 14
+	pc.add_theme_stylebox_override("panel", s)
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(pc)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	pc.add_child(box)
+	return box
+
+
+# 卡片标题：左侧 3px 主色竖条 + 高亮文字，一眼区分分区归属。
+func _card_title(txt: String, accent: Color) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	var bar := ColorRect.new()
+	bar.custom_minimum_size = Vector2(3, 14)
+	bar.color = accent
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(bar)
+	h.add_child(_label(txt, 13, accent))
+	return h
+
+
+# 胶囊开关：底座用真实样式盒（关=暗色 / 开=主色），接入统一悬停反馈；
+# 只自绘白色圆形滑块，不再与动作按钮混淆。
+func _make_switch(initial_on: bool, accent: Color) -> Button:
+	var b := Button.new()
+	b.toggle_mode = true
+	b.set_pressed_no_signal(initial_on)
+	b.custom_minimum_size = Vector2(46, 24)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_stylebox_override("normal", _sb(Color(1, 1, 1, 0.10), 12, C_LINE))
+	b.add_theme_stylebox_override("hover", _sb(Color(1, 1, 1, 0.10), 12, C_LINE))
+	b.add_theme_stylebox_override("pressed", _sb(accent, 12))
+	b.add_theme_stylebox_override("hover_pressed", _sb(accent, 12))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_prepare_button_feedback(b, accent)
+	b.draw.connect(_draw_switch.bind(b))
+	return b
+
+
+# 开关滑块：开=靠右、关=靠左；底座由样式盒负责，控制体重绘时自动跟随。
+func _draw_switch(b: Button) -> void:
+	var h := b.size.y
+	var cx := b.size.x - h * 0.5 if b.button_pressed else h * 0.5
+	b.draw_circle(Vector2(cx, h * 0.5), h * 0.36, Color.WHITE)
+
+
+# 紧凑音频行：名称 + 开关 + 音量滑条 + 百分比，一行完成开关与调档。
+func _make_audio_row(title: String, is_sfx: bool) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var title_label := _label(title, 13, C_TEXT)
+	title_label.custom_minimum_size = Vector2(44, 0)
+	title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(title_label)
+
+	var initial := bool(_save.get("sfx", true)) if is_sfx else String(_save.get("music", "auto")) != "off"
+	var sw := _make_switch(initial, C_CYAN if is_sfx else C_GOLD)
+	sw.toggled.connect(_on_sfx_toggled if is_sfx else _on_music_toggled)
+	if is_sfx:
+		sfx_buttons.append(sw)
+	else:
+		music_buttons.append(sw)
+	row.add_child(sw)
+
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 100.0
+	slider.step = 5.0
+	slider.custom_minimum_size = Vector2(0, 24)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	slider.add_theme_stylebox_override("slider", _sb(Color(1, 1, 1, 0.08), 4))
+	var fill := _sb(C_CYAN if is_sfx else C_GOLD, 4)
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+	slider.value_changed.connect(_on_volume_changed.bind(is_sfx))
+	row.add_child(slider)
+
+	var value_label := Label.new()
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value_label.custom_minimum_size = Vector2(40, 0)
+	value_label.add_theme_font_size_override("font_size", 12)
+	value_label.add_theme_color_override("font_color", C_CYAN if is_sfx else C_GOLD)
+	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(value_label)
+
+	if is_sfx:
+		sfx_sliders.append(slider)
+		sfx_volume_labels.append(value_label)
+	else:
+		music_sliders.append(slider)
+		music_volume_labels.append(value_label)
+	_sync_volume_sliders()
+	return row
+
+
+# 滑条与百分比标签跟随存档刷新；set_value_no_signal 避免回写触发音频抖动。
+func _sync_volume_sliders() -> void:
+	var sfx_value := float(_save.get("sfx_volume", Audio.DEFAULT_SFX_VOLUME))
+	var music_value := float(_save.get("music_volume", Audio.DEFAULT_MUSIC_VOLUME))
+	for slider in sfx_sliders:
+		if is_instance_valid(slider):
+			slider.set_value_no_signal(sfx_value)
+	for slider in music_sliders:
+		if is_instance_valid(slider):
+			slider.set_value_no_signal(music_value)
+	for label in sfx_volume_labels:
+		if is_instance_valid(label):
+			label.text = "%d%%" % int(round(sfx_value))
+	for label in music_volume_labels:
+		if is_instance_valid(label):
+			label.text = "%d%%" % int(round(music_value))
+
+
+func _on_volume_changed(value: float, is_sfx: bool) -> void:
+	if is_sfx:
+		Audio.set_sfx_volume(value)
+		for label in sfx_volume_labels:
+			if is_instance_valid(label):
+				label.text = "%d%%" % int(round(value))
+	else:
+		Audio.set_music_volume(value)
+		for label in music_volume_labels:
+			if is_instance_valid(label):
+				label.text = "%d%%" % int(round(value))
+	# 拖动过程中不落盘，停手后由 _process 统一写入一次。
+	_volume_dirty = true
+	_volume_save_t = 0.4
+
+
 func show_pause() -> void:
 	_sync_sfx_buttons()
 	_sync_music_buttons()
 	_fill_music_pickers()
 	_fill_music_mode_pickers()
+	_sync_volume_sliders()
 	_animate_page_enter(pause_screen)
 
 

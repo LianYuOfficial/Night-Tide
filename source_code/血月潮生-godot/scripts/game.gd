@@ -506,6 +506,32 @@ func _diff_gold(value: int) -> int:
 	return maxi(1, int(round(float(value) * mul)))
 
 
+# 敌人攻击倍率：难度基础倍率 × 随时间成长的压迫感（普通为 0，困难/噩梦逐分钟递增）。
+# 站桩不动时受到的连续接触伤害会越来越痛，逼玩家走位而不是靠无限成长硬吃。
+func _enemy_damage_mul() -> float:
+	var base := float(_diff().get("dmg", 1.0))
+	var ramp := float(_diff().get("dmg_ramp", 0.0))
+	return base * (1.0 + ramp * float(run.get("t", 0.0)) / 60.0)
+
+
+# 刷怪速度倍率：高难度怪物更密，压缩发育空间。
+func _diff_spawn() -> float:
+	return maxf(0.1, float(_diff().get("spawn", 1.0)))
+
+
+# 难度技能上限：高难度下武器/被动封顶，避免靠无限升级堆到无伤通关。
+func _weapon_max(id: String) -> int:
+	var base := int(Data.WEAPONS[id].max)
+	var cap := int(_diff().get("weapon_cap", 0))
+	return mini(base, cap) if cap > 0 else base
+
+
+func _passive_max(id: String) -> int:
+	var base := int(Data.PASSIVE[id].max)
+	var cap := int(_diff().get("passive_cap", 0))
+	return mini(base, cap) if cap > 0 else base
+
+
 func pick_goals(count := 3) -> Array:
 	var pool: Array = Data.GOAL_POOL.duplicate(true)
 	var picked: Array = []
@@ -690,7 +716,7 @@ func _network_director(dt: float) -> void:
 			_spawn_boss(living[randi_range(0, living.size() - 1)])
 		else:
 			next_boss = 10.0
-	spawn_acc += dt * (0.78 + float(run.t) * 0.030 + pow(float(run.t) / 60.0, 1.7) * 0.55) * 0.85
+	spawn_acc += dt * (0.78 + float(run.t) * 0.030 + pow(float(run.t) / 60.0, 1.7) * 0.55) * 0.85 * _diff_spawn()
 	while spawn_acc >= 1.0:
 		spawn_acc -= 1.0
 		if enemies.size() >= 150:
@@ -1233,7 +1259,9 @@ func _damage_player(raw: float, target := {}) -> void:
 		return
 	if float(p.iframe) > 0.0 or state != "playing" or not bool(p.alive):
 		return
-	var dmg := maxf(1.0, round(raw - float(p.stats.armor)))
+	# 护甲按难度打折：噩梦/挑战里堆满护甲也无法把伤害压到 1 点。
+	var armor_now := float(p.stats.armor) * float(_diff().get("armor", 1.0))
+	var dmg := maxf(1.0, round(raw * _enemy_damage_mul() - armor_now))
 	# 能量护盾（开局补给）：优先吸收伤害，完全吸收时不掉血也不破防。
 	var shield_left := float(p.get("shield", 0.0))
 	if shield_left > 0.0:
@@ -2381,7 +2409,7 @@ func _update_director(dt: float) -> void:
 					_spawn_next_rush_boss()
 			return
 	var cap := 340
-	spawn_acc += dt * (0.78 + float(run.t) * 0.030 + pow(float(run.t) / 60.0, 1.7) * 0.55)
+	spawn_acc += dt * (0.78 + float(run.t) * 0.030 + pow(float(run.t) / 60.0, 1.7) * 0.55) * _diff_spawn()
 	var guard := 0
 	while spawn_acc >= 1.0 and enemies.size() < cap and guard < 30:
 		guard += 1
@@ -2495,18 +2523,18 @@ func build_choices() -> Array:
 	var evos: Array = []
 	for w in player.weapons:
 		var d: Dictionary = Data.WEAPONS[w.id]
-		if not w.evo and int(w.lv) >= int(d.max) and int(player.passives.get(d.evolve.need, 0)) >= int(d.evolve.need_lv):
+		if not w.evo and int(w.lv) >= _weapon_max(String(w.id)) and int(player.passives.get(d.evolve.need, 0)) >= int(d.evolve.need_lv):
 			evos.append({"kind": "evo", "id": w.id, "w": w})
 	if evos.size() > 0:
 		out.append(evos[randi_range(0, evos.size() - 1)])
 
 	var cands: Array = []
 	for w in player.weapons:
-		if not w.evo and int(w.lv) < int(Data.WEAPONS[w.id].max):
+		if not w.evo and int(w.lv) < _weapon_max(String(w.id)):
 			cands.append({"kind": "wlv", "id": w.id, "w": w, "wgt": 1.25})
 	for id in Data.PASSIVE.keys():
 		var lv := int(player.passives.get(id, 0))
-		if lv < int(Data.PASSIVE[id].max):
+		if lv < _passive_max(String(id)):
 			cands.append({"kind": "plv", "id": id, "lv_now": lv, "wgt": 0.95 + float(player.stats.luck) * 0.02})
 	if player.weapons.size() < 6:
 		for id in Data.WEAPONS.keys():
@@ -2576,7 +2604,7 @@ func apply_choice(index: int) -> bool:
 		"wlv":
 			var w2: Dictionary = c.w
 			w2.lv = int(w2.lv) + 1
-			if int(w2.lv) >= int(Data.WEAPONS[c.id].max):
+			if int(w2.lv) >= _weapon_max(String(c.id)):
 				toast_requested.emit("%s 已满级 · 寻找进化条件" % Data.WEAPONS[c.id].name)
 			Audio.play("pickup")
 		"plv":

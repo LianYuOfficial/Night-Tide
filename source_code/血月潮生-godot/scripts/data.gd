@@ -42,6 +42,9 @@ var SKINS := {
 	"classic": {"name": "经典核心", "desc": "原来的血月能量核心", "cost": 0, "level": 1},
 	"cat": {"name": "猫猫", "desc": "橘色猫耳、圆圆脸和小胡须", "cost": 80, "level": 3},
 	"dog": {"name": "小狗", "desc": "棕色垂耳、黑鼻子和小舌头", "cost": 120, "level": 5},
+	"rabbit": {"name": "兔子", "desc": "雪白长耳、粉鼻子和细胡须", "cost": 160, "level": 7},
+	"fox": {"name": "狐狸", "desc": "橘红尖耳、白吻和琥珀眼睛", "cost": 220, "level": 10},
+	"hamster": {"name": "仓鼠", "desc": "奶油金毛、圆耳朵和鼓鼓的腮", "cost": 260, "level": 13},
 }
 
 var PASSIVE := {
@@ -67,18 +70,19 @@ var ENEMIES := {
 	"brute": {"name": "暴徒", "hp": 150.0, "speed": 62.0, "r": 24.0, "xp": 8, "dmg": 15.0, "color": Color("ff2f52"), "shape": "brute"},
 }
 
-# 难度：hp/speed 为敌人倍率，gold 为局内金币倍率，elite_bonus 为每次精英刷新额外数量。
+# 难度：hp/speed/dmg 为敌人倍率，spawn 为刷怪速度倍率，armor 为护甲生效系数，
+# weapon_cap/passive_cap 为技能等级上限（防止靠无限升级站桩通关），gold 为局内金币倍率。
 const BOSS_MODE_ID := "boss"
 # 血月挑战：付费门票模式，仅单人大厅可选，不进入联机难度列表。
 const CHALLENGE_MODE_ID := "challenge"
 const CHALLENGE_COST := 1000
 const CHALLENGE_RETURN := 4000
 var DIFFICULTIES := {
-	"normal": {"name": "普通", "desc": "标准血月，敌人强度 ×1.0，金币 ×1.0", "hp": 1.0, "speed": 1.0, "gold": 1.0, "elite_bonus": 0},
-	"hard": {"name": "困难", "desc": "敌人强度 ×1.45，金币 ×1.6", "hp": 1.45, "speed": 1.08, "gold": 1.6, "elite_bonus": 0},
-	"nightmare": {"name": "噩梦", "desc": "敌人强度 ×2.0，金币 ×2.4，精英更多", "hp": 2.0, "speed": 1.15, "gold": 2.4, "elite_bonus": 1},
-	BOSS_MODE_ID: {"name": "全 BOSS", "desc": "5 分钟正常发育，随后连续挑战 5 个巨像与最终血月，金币 ×1.5", "hp": 1.0, "speed": 1.0, "gold": 1.5, "elite_bonus": 0},
-	CHALLENGE_MODE_ID: {"name": "血月挑战", "desc": "门票 %d ◆ · 敌人 ×2 · 金币 ×4 · 通关返还 %d ◆，失败没收门票" % [CHALLENGE_COST, CHALLENGE_RETURN], "hp": 2.0, "speed": 1.12, "gold": 4.0, "elite_bonus": 1},
+	"normal": {"name": "普通", "desc": "标准血月，敌人强度 ×1.0，金币 ×1.0", "hp": 1.0, "speed": 1.0, "dmg": 1.0, "dmg_ramp": 0.0, "spawn": 1.0, "armor": 1.0, "weapon_cap": 8, "passive_cap": 8, "gold": 1.0, "elite_bonus": 0},
+	"hard": {"name": "困难", "desc": "敌人强度 ×1.45 · 攻击 ×1.35 且随时间增强 · 被动上限 Lv6，金币 ×1.6", "hp": 1.45, "speed": 1.08, "dmg": 1.35, "dmg_ramp": 0.02, "spawn": 1.12, "armor": 0.8, "weapon_cap": 8, "passive_cap": 6, "gold": 1.6, "elite_bonus": 0},
+	"nightmare": {"name": "噩梦", "desc": "敌人强度 ×2.2 · 攻击 ×1.9 且随时间增强 · 武器上限 Lv7 / 被动 Lv5，精英更多，金币 ×2.4", "hp": 2.2, "speed": 1.15, "dmg": 1.9, "dmg_ramp": 0.035, "spawn": 1.3, "armor": 0.5, "weapon_cap": 7, "passive_cap": 5, "gold": 2.4, "elite_bonus": 1},
+	BOSS_MODE_ID: {"name": "全 BOSS", "desc": "5 分钟正常发育，随后连续挑战 5 个巨像与最终血月，金币 ×1.5", "hp": 1.0, "speed": 1.0, "dmg": 1.0, "dmg_ramp": 0.0, "spawn": 1.0, "armor": 1.0, "weapon_cap": 8, "passive_cap": 8, "gold": 1.5, "elite_bonus": 0},
+	CHALLENGE_MODE_ID: {"name": "血月挑战", "desc": "门票 %d ◆ · 敌人 ×2 · 攻击 ×1.8 · 武器 Lv7 / 被动 Lv5 · 金币 ×4 · 通关返还 %d ◆，失败没收门票" % [CHALLENGE_COST, CHALLENGE_RETURN], "hp": 2.0, "speed": 1.12, "dmg": 1.8, "dmg_ramp": 0.04, "spawn": 1.25, "armor": 0.5, "weapon_cap": 7, "passive_cap": 5, "gold": 4.0, "elite_bonus": 1},
 }
 # 三种标准难度用于成就与联机；全 BOSS 与血月挑战仅作为单人特殊模式加入大厅。
 var DIFFICULTY_ORDER := ["normal", "hard", "nightmare", CHALLENGE_MODE_ID]

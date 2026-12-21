@@ -130,7 +130,7 @@ func _test_difficulty_scaling() -> void:
 	Save.data.difficulty = "nightmare"
 	game.setup("shadow")
 	var hard_enemy = game._spawn_enemy("crawler", 100.0, 0.0)
-	_expect(is_equal_approx(float(hard_enemy.hp), 24.0), "噩梦难度敌人生命翻倍")
+	_expect(is_equal_approx(float(hard_enemy.hp), 12.0 * float(Data.DIFFICULTIES["nightmare"].hp)), "噩梦难度敌人生命按难度倍率提升")
 	_expect(is_equal_approx(float(game._diff().speed), 1.15), "噩梦难度敌人移速倍率生效")
 	game.run.gold = 0
 	_expect(game._diff_gold(10) == 24, "噩梦难度金币倍率生效")
@@ -796,8 +796,9 @@ func _find_button_text(node: Node, text: String) -> bool:
 	return false
 
 
-func _audio_button_matches(state: bool, button: Button, on: bool, text: String) -> bool:
-	return state and button.button_pressed == on and button.text == Locale.t(text)
+# 音频开关为无文字胶囊控件，状态以 button_pressed 为准。
+func _audio_button_matches(state: bool, button: Button, on: bool, _text: String) -> bool:
+	return state and button.button_pressed == on
 
 
 func _card_click_through(node: Node) -> bool:
@@ -985,41 +986,41 @@ func _test_ui() -> void:
 	ui.hide_lan_exit_confirm()
 	ui.set_self_paused(false)
 
-	# 局内音频：暂停与联机菜单的按钮引用全部保留，连续点击时文案和状态同步。
+	# 局内音频：暂停与联机菜单的开关引用全部保留，连续点击时状态和下拉同步。
 	var old_sfx := bool(Save.data.get("sfx", true))
 	var old_music := String(Save.data.get("music", "auto"))
-	_expect(ui.sfx_buttons.size() == 3 and ui.music_buttons.size() == 2,
-		"大厅/暂停/联机音效按钮与两个局内音乐按钮均已注册")
+	_expect(ui.sfx_buttons.size() == 3 and ui.music_buttons.size() == 3,
+		"大厅/暂停/联机音效开关与音乐开关均已注册")
 	ui._save["sfx"] = true
 	ui._sync_sfx_buttons()
 	var sfx_events: Array = []
 	ui.sfx_toggled.connect(func(on: bool): sfx_events.append(on))
 	var pause_sfx: Button = ui.sfx_buttons[1]
-	pause_sfx.pressed.emit()
+	pause_sfx.button_pressed = false
 	var all_sfx_off := sfx_events == [false]
 	for button in ui.sfx_buttons:
 		all_sfx_off = _audio_button_matches(all_sfx_off, button, false, "音效 关")
-	_expect(all_sfx_off, "暂停菜单关闭音效后所有按钮显示音效关")
-	pause_sfx.pressed.emit()
+	_expect(all_sfx_off, "暂停菜单关闭音效后所有开关同步为关")
+	pause_sfx.button_pressed = true
 	var all_sfx_on := sfx_events == [false, true]
 	for button in ui.sfx_buttons:
 		all_sfx_on = _audio_button_matches(all_sfx_on, button, true, "音效 开")
-	_expect(all_sfx_on, "同一音效按钮再次点击可恢复并显示音效开")
+	_expect(all_sfx_on, "同一音效开关再次点击可恢复并同步为开")
 
 	ui._save["music"] = "auto"
 	ui._sync_music_buttons()
 	ui._fill_music_pickers()
 	var music_events: Array = []
 	ui.music_change_requested.connect(func(id: String): music_events.append(id))
-	var pause_music: Button = ui.music_buttons[0]
-	pause_music.pressed.emit()
+	var pause_music: Button = ui.music_buttons[1]
+	pause_music.button_pressed = false
 	var all_music_off := music_events == ["off"]
 	for button in ui.music_buttons:
 		all_music_off = _audio_button_matches(all_music_off, button, false, "音乐 关")
 	for picker in ui.music_pickers:
 		all_music_off = all_music_off and picker.selected == 0
-	_expect(all_music_off, "局内音乐关闭后按钮与曲目下拉同步")
-	pause_music.pressed.emit()
+	_expect(all_music_off, "局内音乐关闭后开关与曲目下拉同步")
+	pause_music.button_pressed = true
 	var all_music_on := music_events == ["off", "auto"]
 	for button in ui.music_buttons:
 		all_music_on = _audio_button_matches(all_music_on, button, true, "音乐 开")

@@ -1440,8 +1440,8 @@ func _build_settings() -> void:
 	# —— 音频卡：开关 + 音量滑条各占一行，曲目/模式下拉并列收窄 ——
 	var audio_card := _card(vb)
 	audio_card.add_child(_card_title("音频", C_GOLD))
-	audio_card.add_child(_make_audio_row("音效", true))
-	audio_card.add_child(_make_audio_row("音乐", false))
+	audio_card.add_child(_make_audio_row("音效", true, false))
+	audio_card.add_child(_make_audio_row("音乐", false, false))
 	var pickers_row := HBoxContainer.new()
 	pickers_row.add_theme_constant_override("separation", 10)
 	pickers_row.add_child(_make_music_picker())
@@ -4036,13 +4036,17 @@ func _draw_switch(b: Button) -> void:
 	b.draw_circle(Vector2(cx, h * 0.5), h * 0.36, Color.WHITE)
 
 
-# 紧凑音频行：名称 + 开关 + 音量滑条 + 百分比，一行完成开关与调档。
-func _make_audio_row(title: String, is_sfx: bool) -> HBoxContainer:
+# 紧凑音频行：名称 + 开关（+ 音量滑条 + 百分比）。
+# 大厅设置页只保留开关（with_slider=false），音量滑条仅放在局内暂停/联机菜单里。
+func _make_audio_row(title: String, is_sfx: bool, with_slider := true) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	var title_label := _label(title, 13, C_TEXT)
 	title_label.custom_minimum_size = Vector2(44, 0)
 	title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if not with_slider:
+		# 没有滑条时让标题占满剩余宽度，开关贴在右侧。
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title_label)
 
 	var initial := bool(_save.get("sfx", true)) if is_sfx else String(_save.get("music", "auto")) != "off"
@@ -4053,6 +4057,8 @@ func _make_audio_row(title: String, is_sfx: bool) -> HBoxContainer:
 	else:
 		music_buttons.append(sw)
 	row.add_child(sw)
+	if not with_slider:
+		return row
 
 	var slider := HSlider.new()
 	slider.min_value = 0.0

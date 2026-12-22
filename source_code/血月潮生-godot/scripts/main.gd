@@ -92,6 +92,7 @@ func _ready() -> void:
 	ui.resume_delete_requested.connect(_on_resume_delete)
 	ui.resume_run_requested.connect(_on_resume_run)
 	game.achievements_unlocked.connect(_on_achievements_unlocked)
+	Save.badges_unlocked.connect(_on_badges_unlocked)
 	ui.lan_host_requested.connect(_on_lan_host)
 	ui.lan_join_requested.connect(_on_lan_join)
 	ui.lan_leave_requested.connect(_on_lan_leave)
@@ -123,6 +124,8 @@ func _ready() -> void:
 	game.visible = false
 	Audio.init()
 	ui.show_title(Save.data)
+	# 启动时补算一次徽章：老存档升级后可能已满足条件但从未记录。
+	Save.refresh_badges()
 	if not Save.has_account():
 		ui.show_register_gate()
 	if not Save.startup_warning.is_empty():
@@ -349,6 +352,18 @@ func _on_achievements_unlocked(items: Array) -> void:
 	Save.save_to_disk()
 	var last: Dictionary = items[items.size() - 1]
 	var msg := Locale.t("成就达成 · %s · +%d ◆") % [String(last.name), int(last.gold)]
+	if items.size() > 1:
+		msg += " ×%d" % items.size()
+	ui.toast(msg)
+	Audio.play("achieve")
+
+
+# 徽章解锁提示：多项同时达成时合并成一条，避免连弹。
+func _on_badges_unlocked(items: Array) -> void:
+	if items.is_empty():
+		return
+	var last: Dictionary = items[items.size() - 1]
+	var msg := Locale.t("解锁徽章 · %s") % Data.badge_name(last)
 	if items.size() > 1:
 		msg += " ×%d" % items.size()
 	ui.toast(msg)

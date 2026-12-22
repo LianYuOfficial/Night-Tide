@@ -40,17 +40,19 @@ signal lan_pause_toggled(paused: bool)
 signal language_change_requested(code: String)
 signal quit_game_pressed
 
-const C_LINE := Color(1, 1, 1, 0.10)
+const Tokens := preload("res://scripts/ui_tokens.gd")
+var C_LINE := Tokens.LINE
 # 侧边提示条的默认水平位置（贴屏幕右下角，右侧留 18px 安全边距）。
 const TOAST_REST_LEFT := -318.0
 const TOAST_REST_RIGHT := -18.0
-const PAGE_ENTER_TIME := 0.22
+const PAGE_ENTER_TIME := 0.24
 const PAGE_EXIT_TIME := 0.16
 const BUTTON_HOVER_TIME := 0.16
 const BUTTON_PRESS_TIME := 0.08
 const SkinPreview := preload("res://scripts/skin_preview.gd")
 const RecordsBackdrop := preload("res://scripts/records_backdrop.gd")
 const AchievementIcon := preload("res://scripts/achievement_icon.gd")
+const BadgeBackdrop := preload("res://scripts/badge_backdrop.gd")
 const ResultFrame := preload("res://scripts/result_frame.gd")
 const BgHome := preload("res://assets/backgrounds/home_bg.jpg")
 const BgLan := preload("res://assets/backgrounds/lan_bg.jpg")
@@ -61,24 +63,25 @@ const BgCodex := preload("res://assets/backgrounds/codex_bg.jpg")
 const BgSkins := preload("res://assets/backgrounds/skins_bg.jpg")
 
 # 图鉴技能图标：键与 Data.WEAPONS / Data.PASSIVE 的 id 一致。
+# 统一使用无压缩的 PNG 版本，避免 JPEG 在大色块边缘留下锯齿与色晕。
 const SkillIcons := {
-	"blade": preload("res://assets/icons/skills/blade.jpg"),
-	"spark": preload("res://assets/icons/skills/spark.jpg"),
-	"thunder": preload("res://assets/icons/skills/thunder.jpg"),
-	"boomerang": preload("res://assets/icons/skills/boomerang.jpg"),
-	"orbit": preload("res://assets/icons/skills/orbit.jpg"),
-	"missile": preload("res://assets/icons/skills/missile.jpg"),
-	"might": preload("res://assets/icons/skills/might.jpg"),
-	"haste": preload("res://assets/icons/skills/haste.jpg"),
-	"reach": preload("res://assets/icons/skills/reach.jpg"),
-	"boots": preload("res://assets/icons/skills/boots.jpg"),
-	"vital": preload("res://assets/icons/skills/vital.jpg"),
-	"armor": preload("res://assets/icons/skills/armor.jpg"),
-	"magnet": preload("res://assets/icons/skills/magnet.jpg"),
-	"crit": preload("res://assets/icons/skills/crit.jpg"),
-	"critdmg": preload("res://assets/icons/skills/critdmg.jpg"),
-	"regen": preload("res://assets/icons/skills/regen.jpg"),
-	"luck": preload("res://assets/icons/skills/luck.jpg"),
+	"blade": preload("res://assets/icons/skills/blade.png"),
+	"spark": preload("res://assets/icons/skills/spark.png"),
+	"thunder": preload("res://assets/icons/skills/thunder.png"),
+	"boomerang": preload("res://assets/icons/skills/boomerang.png"),
+	"orbit": preload("res://assets/icons/skills/orbit.png"),
+	"missile": preload("res://assets/icons/skills/missile.png"),
+	"might": preload("res://assets/icons/skills/might.png"),
+	"haste": preload("res://assets/icons/skills/haste.png"),
+	"reach": preload("res://assets/icons/skills/reach.png"),
+	"boots": preload("res://assets/icons/skills/boots.png"),
+	"vital": preload("res://assets/icons/skills/vital.png"),
+	"armor": preload("res://assets/icons/skills/armor.png"),
+	"magnet": preload("res://assets/icons/skills/magnet.png"),
+	"crit": preload("res://assets/icons/skills/crit.png"),
+	"critdmg": preload("res://assets/icons/skills/critdmg.png"),
+	"regen": preload("res://assets/icons/skills/regen.png"),
+	"luck": preload("res://assets/icons/skills/luck.png"),
 }
 
 # 图鉴敌人图标：与 Data.ENEMIES 的 id 一致，复用局内怪物素材。
@@ -98,13 +101,16 @@ const BossIcons := {
 }
 const MonsterBanner := preload("res://assets/ui/monster_banner.jpg")
 
-var C_BLOOD := Color("ff2f52")
-var C_CYAN := Color("5fe3ff")
-var C_GOLD := Color("ffc94d")
-var C_GREEN := Color("7dff8a")
-var C_VIOLET := Color("a06bff")
-var C_TEXT := Color("e9ecff")
-var C_DIM := Color(0.72, 0.75, 0.85, 0.62)
+var C_BLOOD := Tokens.BLOOD
+var C_CYAN := Tokens.CYAN
+var C_GOLD := Tokens.GOLD
+var C_GREEN := Tokens.GREEN
+var C_VIOLET := Tokens.VIOLET
+var C_TEXT := Tokens.TEXT
+var C_DIM := Tokens.DIM
+var C_HINT := Tokens.HINT
+# 标题粗体：与正文字体同族，仅改字重，保证大标题不靠“加空格”制造层级。
+var _font_bold: Font = null
 
 var game = null
 
@@ -132,6 +138,13 @@ var ach_summary: Label
 var ach_tabs: HBoxContainer
 var ach_difficulty := "normal"
 var ach_milestones_box: HBoxContainer
+# 成就 / 徽章双视图：同一个入口，进入时默认落在成就视图。
+var ach_mode := "achievements"
+var ach_view: VBoxContainer
+var badge_view: VBoxContainer
+var badge_list: GridContainer
+var badge_backdrop: Control
+var ach_view_tabs: HBoxContainer
 var build_panel: Control
 var build_body: VBoxContainer
 var build_sub: Label
@@ -139,7 +152,10 @@ var build_sub: Label
 var loading_screen: Control
 var loading_bar: ProgressBar
 var loading_pct: Label
+var loading_status: Label
 var loading_value := 0.0
+var _loading_idx := 0
+var _loading_rot := 0.0
 var _goal_sig := ""
 var boss_wrap: Control
 var boss_bar: ProgressBar
@@ -285,9 +301,13 @@ func _ready() -> void:
 	layer = 10
 	var th := Theme.new()
 	var sf := SystemFont.new()
-	sf.font_names = PackedStringArray(["Microsoft YaHei", "Malgun Gothic", "Yu Gothic UI", "Noto Sans CJK SC", "Noto Sans CJK KR", "Noto Sans CJK JP", "SimHei", "PingFang SC", "Arial", "sans-serif"])
+	sf.font_names = PackedStringArray(Tokens.FONT_NAMES)
 	th.default_font = sf
 	th.default_font_size = 15
+	var bold := SystemFont.new()
+	bold.font_names = PackedStringArray(Tokens.FONT_NAMES)
+	bold.font_weight = 700
+	_font_bold = bold
 
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -328,9 +348,15 @@ func _process(delta: float) -> void:
 			_volume_dirty = false
 			Save.save_to_disk()
 	if loading_screen != null and loading_screen.visible:
-		loading_value = minf(92.0, loading_value + delta * 70.0)
+		loading_value = minf(92.0, loading_value + delta * 108.0)
 		loading_bar.value = loading_value
 		loading_pct.text = "%d%%" % int(loading_value)
+		# 状态文案每 0.3 秒推进一条，和进度条同步给出“在动”的反馈。
+		_loading_rot += delta
+		if _loading_rot >= 0.30 and loading_status != null:
+			_loading_rot = 0.0
+			_loading_idx = mini(_loading_idx + 1, 2)
+			loading_status.text = Locale.t(_loading_text(_loading_idx))
 
 
 # ============================ 启动加载 ============================
@@ -344,6 +370,9 @@ func _build_loading() -> void:
 	bg.color = Color(0.012, 0.014, 0.032, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	loading_screen.add_child(bg)
+	# 血月：两圈同心圆做体积感，纯 StyleBoxFlat 压成圆形，不引入额外贴图。
+	_add_loading_disc(420.0, Color(0.86, 0.14, 0.28, 0.05))
+	_add_loading_disc(220.0, Color(0.95, 0.32, 0.44, 0.10))
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -351,12 +380,10 @@ func _build_loading() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	cc.add_child(vb)
-	var title := _label("血 月 潮 生", 40, Color("ff8fa3"), HORIZONTAL_ALIGNMENT_CENTER)
-	title.add_theme_color_override("font_color", Color("ff8fa3"))
-	vb.add_child(title)
-	vb.add_child(_label("N I G H T   T I D E", 12, Color(0.72, 0.75, 0.85, 0.55), HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_label("血 月 潮 生", 40, Color("ff8fa3"), HORIZONTAL_ALIGNMENT_CENTER))
+	vb.add_child(_label("N I G H T   T I D E", 12, C_HINT, HORIZONTAL_ALIGNMENT_CENTER))
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 22)
+	gap.custom_minimum_size = Vector2(0, 26)
 	vb.add_child(gap)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -366,26 +393,56 @@ func _build_loading() -> void:
 	loading_bar.show_percentage = false
 	loading_bar.max_value = 100.0
 	loading_bar.value = 0.0
-	loading_bar.custom_minimum_size = Vector2(360, 8)
+	loading_bar.custom_minimum_size = Vector2(360, 10)
 	loading_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bar_bg := _sb(Color(1, 1, 1, 0.08), 4, C_LINE)
+	var bar_bg := _sb(Color(1, 1, 1, 0.08), 8, C_LINE)
 	bar_bg.content_margin_top = 0
 	bar_bg.content_margin_bottom = 0
-	var bar_fill := _sb(C_BLOOD, 4)
+	# 填充条自带血光，进度推进时像一条流动的血线。
+	var bar_fill := _sb(C_BLOOD, 8)
 	bar_fill.content_margin_top = 0
 	bar_fill.content_margin_bottom = 0
+	bar_fill.shadow_color = Color(C_BLOOD.r, C_BLOOD.g, C_BLOOD.b, 0.55)
+	bar_fill.shadow_size = 10
+	bar_fill.shadow_offset = Vector2.ZERO
 	loading_bar.add_theme_stylebox_override("background", bar_bg)
 	loading_bar.add_theme_stylebox_override("fill", bar_fill)
 	row.add_child(loading_bar)
-	loading_pct = _label("0%", 11, C_DIM)
-	loading_pct.custom_minimum_size = Vector2(40, 0)
+	loading_pct = _label("0%", 12, C_DIM)
+	loading_pct.custom_minimum_size = Vector2(42, 0)
 	row.add_child(loading_pct)
-	vb.add_child(_label("正在唤醒血月……", 12, C_DIM, HORIZONTAL_ALIGNMENT_CENTER))
-	vb.add_child(_label("首次进入需创建账号 · 存档仅保存在本机", 11, Color(0.72, 0.75, 0.85, 0.40), HORIZONTAL_ALIGNMENT_CENTER))
+	# 状态文案轮播，避免长时间盯着一个静止的“正在加载”。
+	loading_status = _label("", 12, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	loading_status.text = Locale.t(_loading_text(0))
+	vb.add_child(loading_status)
+	vb.add_child(_label("首次进入需创建账号 · 存档仅保存在本机", 11, C_HINT, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+# 加载页同心圆：corner radius 取半径值，直接把方块压成圆形。
+func _add_loading_disc(span: float, color: Color) -> void:
+	var disc := Panel.new()
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	disc.set_anchors_preset(Control.PRESET_CENTER)
+	var half := span * 0.5
+	disc.offset_left = -half
+	disc.offset_right = half
+	disc.offset_top = -half
+	disc.offset_bottom = half
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(int(half))
+	disc.add_theme_stylebox_override("panel", style)
+	loading_screen.add_child(disc)
+
+
+# 加载状态文案：三条轮播，读取时走本地化表。
+func _loading_text(index: int) -> String:
+	var keys := ["正在唤醒血月……", "正在编织潮汐……", "月已升起，准备登陆"]
+	return keys[index % keys.size()]
 
 
 func _boot_sequence() -> void:
-	await get_tree().create_timer(0.8).timeout
+	await get_tree().create_timer(0.95).timeout
 	finish_loading()
 
 
@@ -410,7 +467,8 @@ func _on_loading_done() -> void:
 func _sb(bg: Color, radius: int, border := Color(0, 0, 0, 0), bw := 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
-	s.set_corner_radius_all(radius)
+	# 圆角统一吸附到 8/12/16/20 四档，历史调用点自动归一。
+	s.set_corner_radius_all(Tokens.snap_radius(radius))
 	if border.a > 0.0:
 		s.border_color = border
 		s.set_border_width_all(bw)
@@ -429,6 +487,9 @@ func _label(txt: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_
 	l.horizontal_alignment = align
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
+	# 大字号统一走粗体，形成“层级靠字重、不靠拉字距”的读法。
+	if size >= Tokens.FONT_BOLD_THRESHOLD and _font_bold != null:
+		l.add_theme_font_override("font", _font_bold)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -467,10 +528,9 @@ func _prepare_button_feedback(b: Button, glow: Color) -> void:
 	b.set_meta("hover_bg", hover.bg_color if hover != null else normal.bg_color.lightened(0.06))
 	b.set_meta("hover_border", hover.border_color if hover != null else normal.border_color.lightened(0.18))
 	b.set_meta("hover_glow", Color(glow, 0.24))
-	b.set_meta("base_shadow", normal.shadow_size)
-	b.set_meta("hover_shadow", maxi(normal.shadow_size, 8))
-	b.set_meta("base_offset", normal.shadow_offset)
-	b.set_meta("hover_offset", normal.shadow_offset + Vector2(0, 2))
+	# 阴影只走“轻浮 → 深浮”两档，offset 固定不动，避免悬停时按钮在页面上跳动。
+	b.set_meta("base_shadow", Tokens.snap_shadow(normal.shadow_size))
+	b.set_meta("hover_shadow", Tokens.SHADOW_DEEP)
 	b.add_theme_stylebox_override("hover", normal)
 	_bind_button_feedback(b)
 
@@ -529,7 +589,11 @@ func _center(parent: Control) -> CenterContainer:
 
 func _panel(width: float, parent: Node) -> VBoxContainer:
 	var pc := PanelContainer.new()
-	var s := _sb(Color(0.055, 0.062, 0.11, 0.97), 18, C_LINE)
+	var s := _sb(Color(0.055, 0.062, 0.11, 0.97), Tokens.RADIUS_PANEL, C_LINE)
+	# 弹窗给出深浮阴影，和遮罩一起建立“离屏幕更近”的层级。
+	s.shadow_color = Color(0, 0, 0, 0.50)
+	s.shadow_size = Tokens.SHADOW_DEEP
+	s.shadow_offset = Vector2(0, 8)
 	s.content_margin_left = 30
 	s.content_margin_right = 30
 	s.content_margin_top = 26
@@ -1225,7 +1289,7 @@ func _build_title() -> void:
 	margin.add_theme_constant_override("margin_bottom", 36)
 	title_screen.add_child(margin)
 	# 版权署名：常驻主页右下角，不遮挡任何 UI 与操作。
-	var copyright := _label("© 2026 正铭怜羽official · 血月潮生", 12, Color(1, 1, 1, 0.42), HORIZONTAL_ALIGNMENT_RIGHT)
+	var copyright := _label("© 2026 正铭怜羽official · 血月潮生", 12, C_HINT, HORIZONTAL_ALIGNMENT_RIGHT)
 	copyright.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	copyright.offset_left = -430.0
 	copyright.offset_top = -36.0
@@ -1253,11 +1317,11 @@ func _build_title() -> void:
 	lv.add_theme_constant_override("separation", 7)
 	left.add_child(lv)
 
-	lv.add_child(_label("R O G U E L I K E   S U R V I V A L", 11, Color(0.7, 0.74, 0.85, 0.45)))
+	lv.add_child(_label("R O G U E L I K E   S U R V I V A L", 11, Color(0.7, 0.74, 0.85, 0.58)))
 	var brand := _label("血月潮生", 54, C_TEXT)
 	brand.add_theme_color_override("font_color", Color("ff8fa3"))
 	lv.add_child(brand)
-	lv.add_child(_label("N I G H T   T I D E", 12, Color(0.72, 0.75, 0.85, 0.55)))
+	lv.add_child(_label("N I G H T   T I D E", 12, C_HINT))
 	current_account_label = _label("", 13, C_CYAN)
 	lv.add_child(current_account_label)
 	records_label = _label("", 12, C_DIM)
@@ -1321,7 +1385,7 @@ func _build_title() -> void:
 	gap_bottom.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gap_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lv.add_child(gap_bottom)
-	var controls_hint := _label("WASD 移动 · Shift/空格 冲刺 · 按住自己向外拖拽冲刺", 11, Color(0.7, 0.74, 0.85, 0.4))
+	var controls_hint := _label("WASD 移动 · Shift/空格 冲刺 · 按住自己向外拖拽冲刺", 11, C_HINT)
 	controls_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lv.add_child(controls_hint)
 
@@ -1388,9 +1452,11 @@ func _layout_title(forced_width := -1.0) -> void:
 		return
 	var width := forced_width if forced_width > 0.0 else title_home.size.x
 	var compact := width < 1120.0
-	title_body.add_theme_constant_override("separation", 20 if compact else 32)
-	title_right.custom_minimum_size.x = 260 if compact else 300
-	var available := width - 112.0 - title_right.custom_minimum_size.x - (20.0 if compact else 32.0)
+	var narrow := width < 980.0
+	var gap := 16 if narrow else (20 if compact else 32)
+	title_body.add_theme_constant_override("separation", gap)
+	title_right.custom_minimum_size.x = 232 if narrow else (260 if compact else 300)
+	var available := width - 112.0 - title_right.custom_minimum_size.x - float(gap)
 	for panel in [title_left, selection_panel]:
 		if panel == null:
 			continue
@@ -1399,7 +1465,8 @@ func _layout_title(forced_width := -1.0) -> void:
 			available -= style.content_margin_left + style.content_margin_right
 	available = maxf(280.0, available)
 	if difficulty_grid != null:
-		difficulty_grid.columns = 5 if available >= 700.0 else (4 if available >= 560.0 else 2)
+		# 难度共 5 项：只在 5 / 3 / 2 列之间切换，避免出现“第二行只剩一个被拉伸”的空档。
+		difficulty_grid.columns = 5 if available >= 660.0 else (3 if available >= 400.0 else 2)
 	if char_box != null:
 		var card_width := clampf((available - 24.0) / 3.0, 150.0, 224.0)
 		for card in char_box.get_children():
@@ -1478,7 +1545,7 @@ func _build_settings() -> void:
 	codex_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	codex_btn.pressed.connect(show_codex)
 	help_row.add_child(codex_btn)
-	var ach_btn := _button("成就", 14, 0)
+	var ach_btn := _button("成就与徽章", 14, 0)
 	ach_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ach_btn.pressed.connect(show_achievements)
 	help_row.add_child(ach_btn)
@@ -2043,6 +2110,11 @@ func show_codex() -> void:
 func _build_achievements() -> void:
 	achievements_panel = _screen(0.0)
 	_page_bg(achievements_panel, BgAchievements, 0.66)
+	# 徽章视图专属背景：程序化绘制的血月星空，只在徽章视图下显示。
+	badge_backdrop = Control.new()
+	badge_backdrop.set_script(BadgeBackdrop)
+	badge_backdrop.visible = false
+	achievements_panel.add_child(badge_backdrop)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 34)
@@ -2056,36 +2128,67 @@ func _build_achievements() -> void:
 
 	var head := HBoxContainer.new()
 	vb.add_child(head)
-	head.add_child(_label("成 就", 18, C_TEXT))
+	head.add_child(_label("荣 誉", 18, C_TEXT))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
 	ach_summary = _label("", 12, C_GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	head.add_child(ach_summary)
+
+	# 视图切换：成就 / 徽章，同一个入口按钮进入后默认显示成就。
+	ach_view_tabs = HBoxContainer.new()
+	ach_view_tabs.add_theme_constant_override("separation", 8)
+	vb.add_child(ach_view_tabs)
+
+	ach_view = VBoxContainer.new()
+	ach_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ach_view.add_theme_constant_override("separation", 10)
+	vb.add_child(ach_view)
+
 	var hint := _label("按顺序解锁：完成当前成就后自动开放下一项，奖励金币；局内进度实时累计", 12, C_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(0, 0)
-	vb.add_child(hint)
+	ach_view.add_child(hint)
 
 	ach_tabs = HBoxContainer.new()
 	ach_tabs.add_theme_constant_override("separation", 8)
-	vb.add_child(ach_tabs)
+	ach_view.add_child(ach_tabs)
 
-	vb.add_child(_label("里 程 碑（每完成 10 项一次性奖励）", 12, C_DIM))
+	ach_view.add_child(_label("里 程 碑（每完成 10 项一次性奖励）", 12, C_DIM))
 	ach_milestones_box = HBoxContainer.new()
 	ach_milestones_box.add_theme_constant_override("separation", 8)
-	vb.add_child(ach_milestones_box)
+	ach_view.add_child(ach_milestones_box)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vb.add_child(scroll)
+	ach_view.add_child(scroll)
 	ach_list = GridContainer.new()
 	ach_list.columns = 2
 	ach_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ach_list.add_theme_constant_override("h_separation", 12)
 	ach_list.add_theme_constant_override("v_separation", 10)
 	scroll.add_child(ach_list)
+
+	# —— 徽章视图 ——
+	badge_view = VBoxContainer.new()
+	badge_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	badge_view.add_theme_constant_override("separation", 10)
+	badge_view.visible = false
+	vb.add_child(badge_view)
+	var badge_hint := _label("完成成就、收集角色皮肤或达成高难挑战即可永久解锁；进度按账号累计", 12, C_DIM)
+	badge_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	badge_view.add_child(badge_hint)
+	var badge_scroll := ScrollContainer.new()
+	badge_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	badge_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	badge_view.add_child(badge_scroll)
+	badge_list = GridContainer.new()
+	badge_list.columns = 5
+	badge_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badge_list.add_theme_constant_override("h_separation", 10)
+	badge_list.add_theme_constant_override("v_separation", 10)
+	badge_scroll.add_child(badge_list)
 
 	var foot := HBoxContainer.new()
 	vb.add_child(foot)
@@ -2100,12 +2203,23 @@ func _build_achievements() -> void:
 func show_achievements() -> void:
 	var saved := String(Save.data.get("difficulty", "normal"))
 	ach_difficulty = saved if Data.DIFFICULTY_ORDER.has(saved) else "normal"
+	# 需求：入口按钮先进入成就视图，徽章由页内切换进入。
+	ach_mode = "achievements"
 	_open_title_page(achievements_panel)
 	refresh_achievements()
 
 
 func refresh_achievements() -> void:
 	if ach_list == null:
+		return
+	_fill_ach_view_tabs()
+	var badges := ach_mode == "badges"
+	ach_view.visible = not badges
+	badge_view.visible = badges
+	if badge_backdrop != null:
+		badge_backdrop.visible = badges
+	if badges:
+		_refresh_badges()
 		return
 	for child in ach_list.get_children():
 		ach_list.remove_child(child)
@@ -2117,6 +2231,86 @@ func refresh_achievements() -> void:
 	_fill_milestones(done)
 	for index in set.size():
 		ach_list.add_child(_achievement_card(ach_difficulty, index, done))
+
+
+func _fill_ach_view_tabs() -> void:
+	if ach_view_tabs == null:
+		return
+	for child in ach_view_tabs.get_children():
+		ach_view_tabs.remove_child(child)
+		child.queue_free()
+	for mode in [["achievements", "成 就"], ["badges", "徽 章"]]:
+		var active: bool = ach_mode == String(mode[0])
+		var tab := _button(String(mode[1]), 14, 0, active)
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.custom_minimum_size = Vector2(0, 40)
+		tab.pressed.connect(_set_ach_mode.bind(String(mode[0])))
+		ach_view_tabs.add_child(tab)
+
+
+func _set_ach_mode(mode: String) -> void:
+	if ach_mode == mode:
+		return
+	ach_mode = mode
+	Audio.play("click")
+	refresh_achievements()
+
+
+func _refresh_badges() -> void:
+	if badge_list == null:
+		return
+	for child in badge_list.get_children():
+		badge_list.remove_child(child)
+		child.queue_free()
+	var unlocked := Save.badge_unlocked_count()
+	var total: int = Data.BADGES.size()
+	ach_summary.text = Locale.t("已解锁 %d / %d") % [unlocked, total]
+	for badge in Data.BADGES:
+		badge_list.add_child(_badge_card(badge))
+
+
+func _badge_card(badge: Dictionary) -> PanelContainer:
+	var owned := Save.badge_owned(String(badge.id))
+	var progress := Save.badge_progress(badge)
+	var target := maxi(1, int(badge.target))
+	var ratio := 1.0 if owned else clampf(float(progress) / float(target), 0.0, 1.0)
+	var accent := C_GOLD if owned else Color(0.45, 0.48, 0.56)
+	var style := _sb(Color(0.30, 0.22, 0.07, 0.42) if owned else Color(1, 1, 1, 0.025), Tokens.RADIUS_CARD,
+		accent if owned else C_LINE, 1)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(0, 158)
+	card.add_theme_stylebox_override("panel", style)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 3)
+	card.add_child(vb)
+
+	var icon := AchievementIcon.new()
+	icon.custom_minimum_size = Vector2(56, 56)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var state := 2 if owned else (0 if progress <= 0 else 1)
+	icon.setup(Data.badge_metric(badge), Data.badge_rank(badge), state)
+	vb.add_child(icon)
+
+	var name_color := C_TEXT if owned else Color(0.62, 0.65, 0.72)
+	vb.add_child(_label(Data.badge_name(badge), 13, name_color, HORIZONTAL_ALIGNMENT_CENTER))
+	var desc := _label(Data.badge_desc(badge), 10, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.max_lines_visible = 2
+	desc.custom_minimum_size = Vector2(0, 26)
+	vb.add_child(desc)
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(sp)
+	vb.add_child(_ach_bar(ratio, accent))
+	var status := Locale.t("已解锁") if owned else Locale.t("进度 %d / %d") % [mini(progress, target), target]
+	vb.add_child(_label(status, 10, accent if owned else Color(0.52, 0.55, 0.64), HORIZONTAL_ALIGNMENT_CENTER))
+	return card
 
 
 func _fill_ach_tabs() -> void:
@@ -2806,10 +3000,8 @@ func _action_button(txt: String, primary := false) -> Button:
 	b.set_meta("hover_bg", hover_bg)
 	b.set_meta("hover_border", hover_border)
 	b.set_meta("hover_glow", Color(0.62, 0.12, 0.22, 0.35) if primary else Color(0.37, 0.89, 1.0, 0.22))
-	b.set_meta("base_shadow", 0)
-	b.set_meta("hover_shadow", 10)
-	b.set_meta("base_offset", Vector2(0, 2))
-	b.set_meta("hover_offset", Vector2(0, 4))
+	b.set_meta("base_shadow", Tokens.SHADOW_NONE)
+	b.set_meta("hover_shadow", Tokens.SHADOW_DEEP)
 	_bind_button_feedback(b)
 	return b
 
@@ -2845,10 +3037,8 @@ func _title_button(txt: String, primary := false) -> Button:
 	b.set_meta("hover_bg", hover_bg)
 	b.set_meta("hover_border", hover_edge)
 	b.set_meta("hover_glow", Color(0.72, 0.13, 0.24, 0.42) if primary else Color(0.37, 0.89, 1.0, 0.26))
-	b.set_meta("base_shadow", 8)
-	b.set_meta("hover_shadow", 18)
-	b.set_meta("base_offset", Vector2(0, 5))
-	b.set_meta("hover_offset", Vector2(0, 8))
+	b.set_meta("base_shadow", Tokens.SHADOW_SOFT)
+	b.set_meta("hover_shadow", Tokens.SHADOW_DEEP)
 	_bind_button_feedback(b)
 	return b
 
@@ -2883,15 +3073,14 @@ func _update_button_feedback(b: Button) -> void:
 	var hovered := bool(b.get_meta("feedback_hovered", false)) and not b.disabled
 	var down := bool(b.get_meta("feedback_down", false)) and hovered and not b.disabled
 	var duration := BUTTON_PRESS_TIME if down else BUTTON_HOVER_TIME
-	var target_scale := Vector2(0.985, 0.985) if down else (Vector2(1.02, 1.02) if hovered else Vector2.ONE)
+	var target_scale := Vector2(Tokens.PRESS_SCALE, Tokens.PRESS_SCALE) if down else (Vector2(Tokens.HOVER_SCALE, Tokens.HOVER_SCALE) if hovered else Vector2.ONE)
 	var tween := b.create_tween()
 	tween.set_parallel(true)
 	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tween.tween_property(style, "bg_color", b.get_meta("hover_bg") if hovered else b.get_meta("base_bg"), duration)
 	tween.tween_property(style, "border_color", b.get_meta("hover_border") if hovered else b.get_meta("base_border"), duration)
 	tween.tween_property(style, "shadow_color", b.get_meta("hover_glow") if hovered else Color(0, 0, 0, 0), duration)
-	tween.tween_property(style, "shadow_size", int(b.get_meta("hover_shadow", 8)) if hovered else int(b.get_meta("base_shadow", 0)), duration)
-	tween.tween_property(style, "shadow_offset", b.get_meta("hover_offset", Vector2(0, 2)) if hovered else b.get_meta("base_offset", Vector2.ZERO), duration)
+	tween.tween_property(style, "shadow_size", int(b.get_meta("hover_shadow", Tokens.SHADOW_DEEP)) if hovered else int(b.get_meta("base_shadow", Tokens.SHADOW_NONE)), duration)
 	tween.tween_property(b, "scale", target_scale, duration)
 	b.set_meta("hover_tween", tween)
 
@@ -3692,9 +3881,9 @@ func _card_button(info: Dictionary) -> Button:
 		col = C_VIOLET
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(246, 208)
-	b.add_theme_stylebox_override("normal", _sb(Color(0.075, 0.082, 0.14, 0.96), 14, Color(col.r, col.g, col.b, 0.4)))
-	b.add_theme_stylebox_override("hover", _sb(Color(0.11, 0.12, 0.20, 0.98), 14, col))
-	b.add_theme_stylebox_override("pressed", _sb(Color(0.06, 0.07, 0.12, 0.98), 14, col))
+	b.add_theme_stylebox_override("normal", _sb(Color(0.075, 0.082, 0.14, 0.96), Tokens.RADIUS_CARD, Color(col.r, col.g, col.b, 0.26)))
+	b.add_theme_stylebox_override("hover", _sb(Color(0.11, 0.12, 0.20, 0.98), Tokens.RADIUS_CARD, Color(col.r, col.g, col.b, 0.85)))
+	b.add_theme_stylebox_override("pressed", _sb(Color(0.06, 0.07, 0.12, 0.98), Tokens.RADIUS_CARD, col))
 	b.add_theme_color_override("font_color", Color(1, 1, 1, 0))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS

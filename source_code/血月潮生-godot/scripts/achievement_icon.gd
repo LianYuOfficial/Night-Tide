@@ -127,6 +127,44 @@ func _draw_emblem(c: Vector2, s: float, col: Color) -> void:
 			draw_rect(Rect2(c + Vector2(-s * 0.52, s * 0.34), Vector2(s * 1.04, s * 0.18)), col)
 			for i in range(-1, 2):
 				draw_circle(c + Vector2(float(i) * s * 0.30, s * 0.02), s * 0.05, col)
+		"runs":
+			# 沙漏：局数与时长类徽章。
+			draw_line(c + Vector2(-s * 0.34, -s * 0.58), c + Vector2(s * 0.34, -s * 0.58), bright, 2.4, true)
+			draw_line(c + Vector2(-s * 0.34, s * 0.58), c + Vector2(s * 0.34, s * 0.58), bright, 2.4, true)
+			_poly([c + Vector2(-s * 0.26, -s * 0.50), c + Vector2(s * 0.26, -s * 0.50), c], col)
+			_poly([c + Vector2(-s * 0.26, s * 0.50), c + Vector2(s * 0.26, s * 0.50), c], bright)
+		"minutes":
+			# 弯月：累计战斗时长。
+			draw_circle(c, s * 0.54, bright)
+			draw_circle(c + Vector2(s * 0.28, -s * 0.16), s * 0.46, dark)
+			draw_arc(c, s * 0.66, PI * 0.15, PI * 0.85, 20, Color(col.r, col.g, col.b, 0.55), 1.8, true)
+		"challenge":
+			# 血月圆盘：挑战模式。
+			draw_circle(c, s * 0.34, bright)
+			draw_arc(c, s * 0.56, 0.0, TAU, 32, col, 2.2, true)
+			for i in 6:
+				var ra := float(i) / 6.0 * TAU
+				draw_line(c + Vector2(cos(ra), sin(ra)) * s * 0.66,
+					c + Vector2(cos(ra), sin(ra)) * s * 0.80, col, 1.6, true)
+		"collect":
+			# 三枚宝珠：收集类徽章。
+			draw_circle(c + Vector2(-s * 0.36, s * 0.16), s * 0.22, bright)
+			draw_circle(c + Vector2(s * 0.36, s * 0.16), s * 0.22, bright)
+			draw_circle(c + Vector2(0, -s * 0.30), s * 0.24, col)
+			draw_arc(c, s * 0.66, 0.0, TAU, 28, Color(col.r, col.g, col.b, 0.45), 1.2, true)
+		"ach":
+			# 绶带勋章：成就数量。
+			draw_circle(c + Vector2(0, -s * 0.12), s * 0.42, bright)
+			draw_circle(c + Vector2(0, -s * 0.12), s * 0.30, col)
+			_poly([c + Vector2(-s * 0.26, s * 0.10), c + Vector2(-s * 0.10, s * 0.10), c + Vector2(-s * 0.20, s * 0.62)], dark)
+			_poly([c + Vector2(s * 0.26, s * 0.10), c + Vector2(s * 0.10, s * 0.10), c + Vector2(s * 0.20, s * 0.62)], dark)
+		"trophy":
+			# 奖杯：难度征服类徽章。
+			_poly([c + Vector2(-s * 0.40, -s * 0.46), c + Vector2(s * 0.40, -s * 0.46),
+				c + Vector2(s * 0.30, s * 0.10), c + Vector2(0, s * 0.24),
+				c + Vector2(-s * 0.30, s * 0.10)], bright)
+			draw_rect(Rect2(c + Vector2(-s * 0.07, s * 0.24), Vector2(s * 0.14, s * 0.22)), col)
+			draw_rect(Rect2(c + Vector2(-s * 0.30, s * 0.46), Vector2(s * 0.60, s * 0.14)), col)
 		_:
 			draw_circle(c, s * 0.40, bright)
 

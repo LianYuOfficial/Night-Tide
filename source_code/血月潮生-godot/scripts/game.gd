@@ -25,6 +25,7 @@ const ALTAR_RADIUS := 110.0
 const ALTAR_BUFF_TIME := 60.0
 const SUPPLY_SHIELD := 60.0
 const SkinArt := preload("res://scripts/skin_art.gd")
+const Tokens := preload("res://scripts/ui_tokens.gd")
 
 # 敌人专属素材：6 种普通怪 + 2 种 BOSS（已黑底抠成透明 PNG）。
 const MonsterArt := {
@@ -59,6 +60,8 @@ var run := {}
 var cam := Vector2.ZERO
 var shake := 0.0
 var flash := 0.0
+# 相机微推拉：精英击杀轻推近、BOSS 登场轻拉远，随后自动回到 1.0。
+var zoom_pulse := 0.0
 var spawn_acc := 0.0
 var next_elite := 38.0
 var next_boss := 120.0
@@ -90,7 +93,11 @@ var dash_gesture_origin := Vector2.ZERO
 
 
 func _ready() -> void:
-	_font = ThemeDB.fallback_font
+	# 局内文字与 UI 用同一套系统字体，避免伤害数字和界面上字形不一致。
+	var sys := SystemFont.new()
+	sys.font_names = PackedStringArray(Tokens.FONT_NAMES)
+	sys.font_weight = 600
+	_font = sys
 	view = get_viewport_rect().size
 	camera = Camera2D.new()
 	camera.position_smoothing_enabled = false
@@ -1521,6 +1528,9 @@ func _kill_enemy(e: Dictionary) -> void:
 		decals.append({"x": e.x + randf_range(-4, 4), "y": e.y + randf_range(-4, 4),
 			"r": e.r * randf_range(1.0, 1.7), "color": e.color, "a": randf_range(0.03, 0.08)})
 	Audio.play("kill")
+	# 精英击杀给一次极轻的推近，强化“处理掉硬目标”的手感。
+	if bool(e.get("elite", false)):
+		zoom_pulse = 0.012
 	if network_test:
 		_spawn_gem(float(e.x), float(e.y), float(e.xp))
 		if e.boss:
@@ -1997,6 +2007,8 @@ func _spawn_boss(target := {}) -> void:
 	run.boss = e
 	_add_ring(e.x, e.y, 30.0, Color("ff2f52"), 520.0, 1.1, 8.0)
 	shake = 12.0
+	# BOSS 登场：镜头轻拉远，先把体量交代清楚再回到常态。
+	zoom_pulse = -0.035
 	if _is_boss_mode():
 		toast_requested.emit(Locale.t("血月巨像 · 第 %d/%d 战") % [int(run.boss_n), BOSS_RUSH_TOTAL])
 	else:
@@ -2509,6 +2521,11 @@ func _update_camera(dt: float) -> void:
 	cam.x = lerpf(cam.x, float(player.x), k)
 	cam.y = lerpf(cam.y, float(player.y), k)
 	camera.position = cam
+	# 微推拉衰减回 1.0，幅度很小，不影响瞄准与走位判断。
+	zoom_pulse = lerpf(zoom_pulse, 0.0, clampf(dt * 3.5, 0.0, 1.0))
+	if absf(zoom_pulse) < 0.0005:
+		zoom_pulse = 0.0
+	camera.zoom = Vector2.ONE * (1.0 + zoom_pulse)
 
 
 # ============================ 升级三选一 ============================
@@ -2692,8 +2709,13 @@ func _draw() -> void:
 	for p in projs:
 		_draw_proj(p)
 	for b in ebullets:
-		draw_circle(Vector2(b.x, b.y), float(b.r) + 1.5, Color(1.0, 0.2, 0.35, 0.3))
-		draw_circle(Vector2(b.x, b.y), float(b.r), Color("ff2f52"))
+		var bpos := Vector2(b.x, b.y)
+		var br := float(b.r)
+		# 深芯 + 高亮描边：在红紫系怪堆里也能一眼分辨出“会伤人的东西”。
+		draw_circle(bpos, br + 2.0, Color(1.0, 0.16, 0.30, 0.22))
+		draw_circle(bpos, br, Color(0.10, 0.03, 0.05, 0.95))
+		draw_arc(bpos, br, 0.0, TAU, 18, Color(1.0, 0.36, 0.46, 0.92), 1.8, true)
+		draw_circle(bpos, br * 0.5, Color(1.0, 0.28, 0.38, 0.85))
 	# 玩家
 	if network_test:
 		var ids := network_players.keys()
@@ -2746,15 +2768,22 @@ func _draw_grid() -> void:
 	var right: float = cam.x + half.x + 80.0
 	var top: float = cam.y - half.y - 80.0
 	var bottom: float = cam.y + half.y + 80.0
-	var step := 128.0
+	var step := GRID
 	var x := floorf(left / step) * step
 	while x < right:
-		draw_line(Vector2(x, top), Vector2(x, bottom), Color(1, 1, 1, 0.022), 1.0)
+		draw_line(Vector2(x, top), Vector2(x, bottom), Color(1, 1, 1, 0.020), 1.0)
 		x += step
 	var y := floorf(top / step) * step
 	while y < bottom:
-		draw_line(Vector2(left, y), Vector2(right, y), Color(1, 1, 1, 0.022), 1.0)
+		draw_line(Vector2(left, y), Vector2(right, y), Color(1, 1, 1, 0.020), 1.0)
 		y += step
+
+
+# 接地阴影：压扁椭圆，让所有贴图实体都不再“悬空”。
+func _draw_ground_shadow(pos: Vector2, radius: float, strength := 0.26) -> void:
+	draw_set_transform(pos + Vector2(0.0, radius * 0.55), 0.0, Vector2(1.0, 0.42))
+	draw_circle(Vector2.ZERO, radius, Color(0, 0, 0, strength))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_player(target := {}) -> void:
@@ -2762,7 +2791,18 @@ func _draw_player(target := {}) -> void:
 	var pos := Vector2(p.x, p.y)
 	var blink: float = float(p.iframe) > 0.0 and fmod(_t * 20.0, 2.0) < 1.0
 	var alpha := 0.25 if not bool(p.alive) else (0.45 if blink else 1.0)
+	_draw_ground_shadow(pos, float(p.r) * 1.05, 0.30)
+	# 冲刺残影：沿冲刺反方向留三层冷色拖影，强化速度感。
+	if bool(p.alive) and float(p.get("dash_t", 0.0)) > 0.0:
+		var dv := Vector2(float(p.get("dvx", 0.0)), float(p.get("dvy", 0.0)))
+		if dv.length() > 1.0:
+			var dir := dv.normalized()
+			for i in 3:
+				var ghost := pos - dir * (12.0 + i * 13.0)
+				SkinArt.draw_ball(self, String(p.get("skin", "classic")), ghost,
+					1.0 - i * 0.12, alpha * (0.26 - i * 0.06), float(p.get("aim", 0.0)))
 	SkinArt.draw_aura(self, pos, 1.0, alpha)
+	SkinArt.draw_rim(self, String(p.get("skin", "classic")), pos, 1.0, alpha)
 	SkinArt.draw_ball(self, String(p.get("skin", "classic")), pos, 1.0, alpha, float(p.get("aim", 0.0)))
 	# 能量护盾（开局补给）：青色护罩随时间微微起伏。
 	if float(p.get("shield", 0.0)) > 0.0:
@@ -2817,11 +2857,14 @@ func _draw_enemy(e: Dictionary) -> void:
 	var pos := Vector2(e.x, e.y)
 	var col: Color = e.color
 	var r: float = float(e.r)
+	# 先落地影再画本体，避免贴图看起来悬在地面上。
+	_draw_ground_shadow(pos, r * (1.5 if e.boss else 1.05), 0.32 if e.boss else 0.24)
 	if e.boss:
-		draw_circle(pos, r * 1.6, Color(col.r, col.g, col.b, 0.10))
-		draw_circle(pos, r * 1.15, Color(col.r, col.g, col.b, 0.16))
+		var breathe: float = 1.0 + sin(_t * 2.4) * 0.035
+		draw_circle(pos, r * 1.6 * breathe, Color(col.r, col.g, col.b, 0.10))
+		draw_circle(pos, r * 1.15 * breathe, Color(col.r, col.g, col.b, 0.16))
 	if e.elite:
-		draw_circle(pos, r * 1.35, Color(1.0, 0.79, 0.3, 0.18))
+		draw_circle(pos, r * (1.35 + sin(_t * 3.4) * 0.05), Color(1.0, 0.79, 0.3, 0.18))
 	var flash_amt: float = clampf(float(e.flash) / 0.1, 0.0, 1.0)
 	var tex: Texture2D = null
 	if e.boss:

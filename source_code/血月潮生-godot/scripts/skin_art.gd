@@ -29,6 +29,16 @@ static func draw_aura(canvas: CanvasItem, center: Vector2, scale: float, alpha: 
 	canvas.draw_circle(center, 16.0 * scale, Color(0.37, 0.89, 1.0, 0.12 * alpha))
 
 
+# 轮廓光：放大一圈的冷色剪影垫在本体后面，让角色在暗场景里从地面“浮”起来。
+static func draw_rim(canvas: CanvasItem, skin_id: String, center: Vector2, scale: float, alpha: float) -> void:
+	var tex: Texture2D = SKIN_TEXTURES.get(skin_id)
+	if tex == null:
+		return
+	var span := SPRITE_SPAN * scale * 1.12
+	canvas.draw_texture_rect(tex, Rect2(center - Vector2(span, span) * 0.5, Vector2(span, span)), false,
+		Color(0.55, 0.92, 1.0, 0.26 * alpha))
+
+
 # 球体本身：优先绘制写实贴图；缺图时回落到旧的矢量绘制。
 static func draw_ball(canvas: CanvasItem, skin_id: String, center: Vector2, scale: float, alpha: float, aim: float) -> void:
 	var tex: Texture2D = SKIN_TEXTURES.get(skin_id)

@@ -88,4 +88,5 @@ func _draw() -> void:
 				draw_rect(Rect2(sz.x - ins, 0, ins, sz.y), Color(1.0, 0.05, 0.20, aa))
 	var fl := float(_game.get("flash"))
 	if fl > 0.0:
-		draw_rect(Rect2(Vector2.ZERO, sz), Color(1, 1, 1, clampf(fl * 2.2, 0.0, 0.8)))
+		# 闪白上限收到 0.45：只交代“炸了”，不整屏糊掉信息。
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(1, 1, 1, clampf(fl * 1.8, 0.0, 0.45)))

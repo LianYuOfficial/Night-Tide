@@ -3,6 +3,8 @@ extends Node
 
 signal save_failed(message: String)
 signal milestone_reached(difficulty: String, count: int, gold: int)
+# 徽章解锁：一次性返回本次新解锁的徽章定义，供界面弹出提示。
+signal badges_unlocked(items: Array)
 
 const SAVE_VERSION := 9
 const MAX_SAVE_BYTES := 4 * 1024 * 1024
@@ -73,6 +75,8 @@ func _new_profile() -> Dictionary:
 		"music": "auto",
 		"music_mode": "random",
 		"challenge_wins": 0,
+		# 已解锁徽章 id 列表：只增不减，解锁后永久保留。
+		"badges": [],
 		"ach": {
 			"normal": {"index": 0, "progress": 0.0},
 			"hard": {"index": 0, "progress": 0.0},
@@ -120,6 +124,20 @@ func _valid_difficulty(value) -> String:
 	if typeof(diffs) == TYPE_DICTIONARY and diffs.has(difficulty):
 		return difficulty
 	return "normal"
+
+
+# 徽章 id 白名单：丢弃旧档里已不存在的 id，保持解锁顺序。
+func _normalise_badges(raw) -> Array:
+	var result: Array = []
+	if typeof(raw) != TYPE_ARRAY:
+		return result
+	for value in raw:
+		var id := String(value)
+		if not result.has(id) and _catalog.badge_exists(id):
+			result.append(id)
+		if result.size() >= 64:
+			break
+	return result
 
 
 func _normalise_profile(raw) -> Dictionary:
@@ -187,6 +205,7 @@ func _normalise_profile(raw) -> Dictionary:
 	profile.music = music_value
 	profile.music_mode = String(profile.music_mode) if MUSIC_MODE_CHOICES.has(String(profile.music_mode)) else "random"
 	profile.challenge_wins = _safe_int(profile.challenge_wins, 0, 0, 999999)
+	profile.badges = _normalise_badges(profile.get("badges", []))
 	profile.ach = _normalise_ach(profile.get("ach", {}))
 	# 旧版只有一套成就进度，迁移到普通难度。
 	if not raw.has("ach"):
@@ -487,6 +506,8 @@ func progress_achievements(difficulty: String, metrics: Dictionary, deltas: Dict
 	_ach_state(difficulty).index = index
 	_ach_state(difficulty).progress = progress
 	_check_milestones(difficulty, index)
+	# 成就数量本身也是徽章条件（功勋系列）。
+	refresh_badges()
 	return unlocked
 
 
@@ -780,6 +801,7 @@ func add_run(gold_gain: int, survived: float, kills: int, level := 1, record: Di
 		if bool(record.get("boss", false)):
 			data.total_boss = int(data.get("total_boss", 0)) + 1
 		add_battle_record(record)
+	refresh_badges()
 
 
 # 账号累计统计：不受清除历史影响。
@@ -790,6 +812,88 @@ func lifetime_stats() -> Dictionary:
 		"boss": int(data.get("total_boss", 0)),
 		"average": int(round(float(data.get("total_minutes", 0)) / float(runs))) if runs > 0 else 0,
 	}
+
+
+# ============================ 徽章 ============================
+# 徽章进度：全部从账号统计与历史记录推导，不额外维护计数器。
+func badge_metrics() -> Dictionary:
+	var wins := 0
+	var hard_wins := 0
+	var nightmare_wins := 0
+	var boss_wins := 0
+	var max_goals := 0
+	for record in data.get("records", []):
+		max_goals = maxi(max_goals, int(record.get("goals", 0)))
+		if not bool(record.get("win", false)):
+			continue
+		wins += 1
+		match String(record.get("difficulty", "normal")):
+			"hard":
+				hard_wins += 1
+			"nightmare":
+				hard_wins += 1
+				nightmare_wins += 1
+			"boss":
+				boss_wins += 1
+	var ach_total := 0
+	for difficulty in _catalog.DIFFICULTY_ORDER:
+		ach_total += achievement_completed_count(String(difficulty))
+	var meta_levels := 0
+	var ups: Dictionary = data.get("up", {})
+	for key in ups.keys():
+		meta_levels += int(ups[key])
+	return {
+		"kills": int(data.get("total_kills", 0)),
+		"best_kills": int(data.get("best_kills", 0)),
+		"level": int(data.get("best_level", 1)),
+		"survive": int(float(data.get("best", 0.0)) / 60.0),
+		"boss": int(data.get("total_boss", 0)),
+		"wins": wins,
+		"runs": int(data.get("runs", 0)),
+		"minutes": int(data.get("total_minutes", 0)),
+		"challenge": int(data.get("challenge_wins", 0)),
+		"chars": Array(data.get("chars", [])).size(),
+		"skins": Array(data.get("skins", [])).size(),
+		"ach": ach_total,
+		"goals": max_goals,
+		"meta": meta_levels,
+		"hard_win": hard_wins,
+		"nightmare_win": nightmare_wins,
+		"boss_win": boss_wins,
+	}
+
+
+func badge_owned(id: String) -> bool:
+	return data.get("badges", []).has(id)
+
+
+func badge_progress(badge: Dictionary) -> int:
+	return int(badge_metrics().get(_catalog.badge_metric(badge), 0))
+
+
+func badge_unlocked_count() -> int:
+	return data.get("badges", []).size()
+
+
+# 逐项比对徽章条件，把新达成的写入存档并广播一次；同一帧多项达成会合并成一次提示。
+func refresh_badges() -> Array:
+	if data.is_empty():
+		return []
+	var owned: Array = data.get("badges", [])
+	var metrics := badge_metrics()
+	var fresh: Array = []
+	for badge in _catalog.BADGES:
+		var id := String(badge.id)
+		if owned.has(id):
+			continue
+		var value := int(metrics.get(_catalog.badge_metric(badge), 0))
+		if value >= int(badge.target):
+			owned.append(id)
+			fresh.append(badge)
+	if not fresh.is_empty():
+		data.badges = owned
+		badges_unlocked.emit(fresh)
+	return fresh
 
 
 func add_battle_record(record: Dictionary) -> Dictionary:

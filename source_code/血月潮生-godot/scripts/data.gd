@@ -180,6 +180,133 @@ func ach_best(kind: String) -> bool:
 	return kind in ["survive", "level", "evolve"]
 
 
+# ============================ 徽章 ============================
+# 50 枚徽章：按系列分组，同系列内用罗马数字区分阶位，tier 决定配色（1 青铜 → 5 血钻）。
+# metric 决定读取哪项账号统计；不填则与 kind 同名。
+var BADGE_BASE := {
+	"kills": "血猎", "best_kills": "屠戮", "level": "进阶", "survive": "坚守",
+	"boss": "屠神", "wins": "凯旋", "runs": "远行", "minutes": "潮汐",
+	"challenge": "血月挑战者", "chars": "同行者", "skins": "换装", "ach": "功勋",
+	"goals": "目标猎人", "meta": "祭品", "hard": "硬核征服", "nightmare": "梦魇终结",
+	"bossrun": "巨像连战",
+}
+
+var BADGE_DESC := {
+	"kills": "累计击杀 %d 只怪物",
+	"best_kills": "单局击杀 %d 只怪物",
+	"level": "单局升到 %d 级",
+	"survive": "单局存活 %d 分钟",
+	"boss": "累计击败 %d 只血月巨像",
+	"wins": "累计通关 %d 次",
+	"runs": "累计完成 %d 局战斗",
+	"minutes": "累计战斗 %d 分钟",
+	"challenge": "血月挑战胜利 %d 次",
+	"chars": "解锁 %d 名角色",
+	"skins": "解锁 %d 套皮肤",
+	"ach": "达成 %d 项成就",
+	"goals": "单局完成 %d 个目标",
+	"meta": "商店强化累计 %d 级",
+	"hard": "在困难或噩梦难度通关 1 次",
+	"nightmare": "在噩梦难度通关 1 次",
+	"bossrun": "在全 BOSS 模式通关 1 次",
+}
+
+var BADGE_ROMAN := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ"]
+
+var BADGES := [
+	{"id": "kills_1", "kind": "kills", "no": 1, "target": 100, "tier": 1},
+	{"id": "kills_2", "kind": "kills", "no": 2, "target": 500, "tier": 1},
+	{"id": "kills_3", "kind": "kills", "no": 3, "target": 2000, "tier": 2},
+	{"id": "kills_4", "kind": "kills", "no": 4, "target": 6000, "tier": 3},
+	{"id": "kills_5", "kind": "kills", "no": 5, "target": 15000, "tier": 4},
+	{"id": "best_kills_1", "kind": "best_kills", "no": 1, "target": 100, "tier": 1},
+	{"id": "best_kills_2", "kind": "best_kills", "no": 2, "target": 300, "tier": 2},
+	{"id": "best_kills_3", "kind": "best_kills", "no": 3, "target": 600, "tier": 3},
+	{"id": "best_kills_4", "kind": "best_kills", "no": 4, "target": 1000, "tier": 4},
+	{"id": "level_1", "kind": "level", "no": 1, "target": 10, "tier": 1},
+	{"id": "level_2", "kind": "level", "no": 2, "target": 20, "tier": 2},
+	{"id": "level_3", "kind": "level", "no": 3, "target": 35, "tier": 3},
+	{"id": "level_4", "kind": "level", "no": 4, "target": 50, "tier": 4},
+	{"id": "survive_1", "kind": "survive", "no": 1, "target": 5, "tier": 1},
+	{"id": "survive_2", "kind": "survive", "no": 2, "target": 10, "tier": 2},
+	{"id": "survive_3", "kind": "survive", "no": 3, "target": 20, "tier": 3},
+	{"id": "survive_4", "kind": "survive", "no": 4, "target": 40, "tier": 4},
+	{"id": "boss_1", "kind": "boss", "no": 1, "target": 1, "tier": 1},
+	{"id": "boss_2", "kind": "boss", "no": 2, "target": 10, "tier": 2},
+	{"id": "boss_3", "kind": "boss", "no": 3, "target": 40, "tier": 3},
+	{"id": "boss_4", "kind": "boss", "no": 4, "target": 100, "tier": 4},
+	{"id": "wins_1", "kind": "wins", "no": 1, "target": 1, "tier": 1},
+	{"id": "wins_2", "kind": "wins", "no": 2, "target": 5, "tier": 2},
+	{"id": "wins_3", "kind": "wins", "no": 3, "target": 20, "tier": 3},
+	{"id": "wins_4", "kind": "wins", "no": 4, "target": 50, "tier": 4},
+	{"id": "wins_5", "kind": "wins", "no": 5, "target": 100, "tier": 5},
+	{"id": "runs_1", "kind": "runs", "no": 1, "target": 10, "tier": 1},
+	{"id": "runs_2", "kind": "runs", "no": 2, "target": 50, "tier": 2},
+	{"id": "runs_3", "kind": "runs", "no": 3, "target": 200, "tier": 3},
+	{"id": "minutes_1", "kind": "minutes", "no": 1, "target": 60, "tier": 1},
+	{"id": "minutes_2", "kind": "minutes", "no": 2, "target": 300, "tier": 2},
+	{"id": "minutes_3", "kind": "minutes", "no": 3, "target": 1200, "tier": 3},
+	{"id": "challenge_1", "kind": "challenge", "no": 1, "target": 1, "tier": 1},
+	{"id": "challenge_2", "kind": "challenge", "no": 2, "target": 5, "tier": 2},
+	{"id": "challenge_3", "kind": "challenge", "no": 3, "target": 20, "tier": 3},
+	{"id": "chars_1", "kind": "chars", "no": 1, "target": 2, "tier": 1},
+	{"id": "chars_2", "kind": "chars", "no": 2, "target": 3, "tier": 2},
+	{"id": "skins_1", "kind": "skins", "no": 1, "target": 2, "tier": 1},
+	{"id": "skins_2", "kind": "skins", "no": 2, "target": 4, "tier": 2},
+	{"id": "skins_3", "kind": "skins", "no": 3, "target": 6, "tier": 3},
+	{"id": "ach_1", "kind": "ach", "no": 1, "target": 10, "tier": 1},
+	{"id": "ach_2", "kind": "ach", "no": 2, "target": 50, "tier": 2},
+	{"id": "ach_3", "kind": "ach", "no": 3, "target": 120, "tier": 3},
+	{"id": "goals_1", "kind": "goals", "no": 1, "target": 2, "tier": 1},
+	{"id": "goals_2", "kind": "goals", "no": 2, "target": 3, "tier": 2},
+	{"id": "meta_1", "kind": "meta", "no": 1, "target": 10, "tier": 1},
+	{"id": "meta_2", "kind": "meta", "no": 2, "target": 25, "tier": 2},
+	{"id": "hard_1", "kind": "hard", "metric": "hard_win", "no": 1, "target": 1, "tier": 3},
+	{"id": "nightmare_1", "kind": "nightmare", "metric": "nightmare_win", "no": 1, "target": 1, "tier": 4},
+	{"id": "bossrun_1", "kind": "bossrun", "metric": "boss_win", "no": 1, "target": 1, "tier": 5},
+]
+
+
+func badge_by_id(id: String) -> Dictionary:
+	for badge in BADGES:
+		if String(badge.id) == id:
+			return badge
+	return {}
+
+
+func badge_exists(id: String) -> bool:
+	return not badge_by_id(id).is_empty()
+
+
+func badge_index_of(id: String) -> int:
+	for i in BADGES.size():
+		if String(BADGES[i].id) == id:
+			return i
+	return -1
+
+
+func badge_metric(badge: Dictionary) -> String:
+	return String(badge.get("metric", badge.get("kind", "")))
+
+
+func badge_name(badge: Dictionary) -> String:
+	var base := Locale.t(String(BADGE_BASE.get(String(badge.get("kind", "")), "徽章")))
+	var index: int = clampi(int(badge.get("no", 1)) - 1, 0, BADGE_ROMAN.size() - 1)
+	return "%s %s" % [base, String(BADGE_ROMAN[index])]
+
+
+func badge_desc(badge: Dictionary) -> String:
+	var template := Locale.t(String(BADGE_DESC.get(String(badge.get("kind", "")), "")))
+	if template.contains("%d"):
+		return template % int(badge.get("target", 1))
+	return template
+
+
+func badge_rank(badge: Dictionary) -> int:
+	return clampi(int(badge.get("tier", 1)), 1, 5)
+
+
+
 # 三套成就按难度生成：目标值随难度上调，名称带上难度标签。
 func ach_set(difficulty: String) -> Array:
 	var id := difficulty if DIFFICULTY_ORDER.has(difficulty) else "normal"

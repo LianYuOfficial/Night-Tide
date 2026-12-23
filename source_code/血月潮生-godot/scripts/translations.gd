@@ -474,6 +474,9 @@ const TEXTS := {
 	"%s 本局已购买": ["%s 本局已購買", "%s はこの試合で購入済み", "%s 은(는) 이번 판에 이미 구매함", "%s already purchased this run", "%s đã mua trong trận này"],
 	"已售罄": ["已售罄", "売り切れ", "매진", "SOLD OUT", "HẾT HÀNG"],
 	"血月祭坛 · 局内金币购买": ["血月祭壇 · 局內金幣購買", "血月の祭壇 · ゴールドで購入", "혈월 제단 · 판 내 골드로 구매", "Bloodmoon Altar · Buy with run gold", "Bàn Tiếp Trăng Máu · Mua bằng vàng trong trận"],
+	"祭坛补给": ["祭壇補給", "祭壇の補給", "제단 보급", "Altar Supplies", "Tiếp Tế Bàn Tiếp"],
+	"每 %d 秒在附近降临，存在 %d 秒；靠近后用局内金币购买，同一时间最多 2 座（联机不生成）": ["每 %d 秒在附近降臨，存在 %d 秒；靠近後用局內金幣購買，同一時間最多 2 座（連線不生成）", "%d 秒ごとに近くへ降臨し %d 秒間存在。近づいて試合内ゴールドで購入でき、同時に最大2基（協力プレイでは出現しません）", "%d초마다 근처에 강림해 %d초간 유지됩니다. 가까이 가서 판 내 골드로 구매할 수 있으며 동시에 최대 2개(협동전에서는 생성되지 않음)", "Appears near you every %d seconds and lasts %d seconds; approach it to buy with run gold, up to 2 at once (never spawns in co-op)", "Xuất hiện gần bạn mỗi %d giây và tồn tại %d giây; đến gần để mua bằng vàng trong trận, tối đa 2 cái cùng lúc (chế độ hợp tác không sinh ra)"],
+	"本局限购 1 次": ["本局限購 1 次", "この試合は1回限定", "이번 판 1회 한정", "Once per run", "Giới hạn 1 lần mỗi trận"],
 	"盾 -%d": ["盾 -%d", "シールド -%d", "방어 -%d", "SHIELD -%d", "KHIÊN -%d"],
 	"护盾 %d": ["護盾 %d", "シールド %d", "방어막 %d", "SHIELD %d", "KHIÊN %d"],
 	# ===== 开局补给 =====

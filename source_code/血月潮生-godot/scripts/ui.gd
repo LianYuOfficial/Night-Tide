@@ -54,6 +54,14 @@ const RecordsBackdrop := preload("res://scripts/records_backdrop.gd")
 const AchievementIcon := preload("res://scripts/achievement_icon.gd")
 const BadgeBackdrop := preload("res://scripts/badge_backdrop.gd")
 const ResultFrame := preload("res://scripts/result_frame.gd")
+const AltarIcons := {
+	"altar": preload("res://assets/icons/altar/altar.png"),
+	"heal": preload("res://assets/icons/altar/heal.png"),
+	"reroll": preload("res://assets/icons/altar/reroll.png"),
+	"buff": preload("res://assets/icons/altar/buff.png"),
+	"revive": preload("res://assets/icons/altar/revive.png"),
+}
+const GameConsts := preload("res://scripts/game.gd")
 const BgHome := preload("res://assets/backgrounds/home_bg.jpg")
 const BgLan := preload("res://assets/backgrounds/lan_bg.jpg")
 const BgAchievements := preload("res://assets/backgrounds/achievements_bg.jpg")
@@ -896,13 +904,13 @@ func _build_hud() -> void:
 	boss_bar = pb2
 
 	# 血月祭坛购买面板：靠近祭坛时出现在底部中央，离开后自动隐藏。
-	# 尺寸只按标题 + 一排购买按钮收紧，避免面板铺开过大挡住战场。
+	# 面板整体上抬到技能栏之上，避免盖住屏幕最下方的技能名称。
 	altar_wrap = PanelContainer.new()
 	altar_wrap.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	altar_wrap.offset_left = -262
 	altar_wrap.offset_right = 262
-	altar_wrap.offset_top = -96
-	altar_wrap.offset_bottom = -14
+	altar_wrap.offset_top = -152
+	altar_wrap.offset_bottom = -70
 	altar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	altar_wrap.visible = false
 	var altar_style := _sb(Color(0.045, 0.05, 0.09, 0.96), 12, C_BLOOD)
@@ -2069,6 +2077,35 @@ func _rebuild_codex() -> void:
 		var need_name := String(Data.PASSIVE[evolve.need].name)
 		list.add_child(_codex_row(String(evolve.name),
 			Locale.t("%s 满 8 级 + %s Lv%d") % [Locale.t(String(weapon.name)), Locale.t(need_name), int(evolve.need_lv)], "★", SkillIcons.get(weapon_id)))
+
+	list.add_child(_codex_section("祭坛补给"))
+	# 祭坛卡片：左侧整幅祭坛插画，右侧规则说明，贴图与武器/被动图标同一套画风。
+	var altar_card := HBoxContainer.new()
+	altar_card.add_theme_constant_override("separation", 14)
+	list.add_child(altar_card)
+	var altar_art := TextureRect.new()
+	altar_art.texture = AltarIcons["altar"]
+	altar_art.custom_minimum_size = Vector2(148, 148)
+	altar_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	altar_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	altar_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	altar_card.add_child(altar_art)
+	var altar_info := VBoxContainer.new()
+	altar_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	altar_info.add_theme_constant_override("separation", 6)
+	altar_card.add_child(altar_info)
+	altar_info.add_child(_label("血月祭坛", 15, C_BLOOD))
+	var altar_rule := _label(Locale.t("每 %d 秒在附近降临，存在 %d 秒；靠近后用局内金币购买，同一时间最多 2 座（联机不生成）") % [
+		int(GameConsts.ALTAR_INTERVAL), int(GameConsts.ALTAR_LIFE)], 11, C_DIM)
+	altar_rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	altar_rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	altar_info.add_child(altar_rule)
+	for offer in Data.ALTAR_OFFERS:
+		var offer_desc := Locale.t(String(offer.desc))
+		if bool(offer.get("once", false)):
+			offer_desc += " · " + Locale.t("本局限购 1 次")
+		list.add_child(_codex_row(Locale.t(String(offer.name)), offer_desc,
+			"%d ◆" % int(offer.cost), AltarIcons.get(String(offer.id))))
 
 
 func _codex_section(text: String) -> Control:

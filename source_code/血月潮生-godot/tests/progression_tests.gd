@@ -419,18 +419,28 @@ func _test_boss_rush_resume() -> void:
 	game.run.boss_n = 2
 	game._spawn_boss()
 	game.next_boss = 0.75
+	var boss_hp := float(game.run.boss.hp)
+	var boss_pos := Vector2(float(game.run.boss.x), float(game.run.boss.y))
+	game.player.x = 260.0
+	game.player.y = -140.0
 	var snap: Dictionary = game.export_resume()
 	_expect(bool(snap.get("boss_phase_started", false)) and bool(snap.get("boss_active", false)),
 		"续战快照保存全 BOSS 阶段与当前战斗状态")
-	game.setup_resume(snap)
-	_expect(bool(game.run.boss_phase_started) and game.run.boss == null, "续战恢复连战阶段并准备重打当前 BOSS")
-	_expect(int(game.run.boss_n) == 2 and int(game.run.boss_kills) == 2, "续战重打第 3 场不会跳过 BOSS 序号")
+	_expect(typeof(snap.get("enemies", null)) == TYPE_ARRAY and (snap.enemies as Array).size() >= 1,
+		"续战快照保存场上敌人")
+	var snap_size: int = JSON.stringify(snap).length()
+	_expect(snap_size > 0, "续战快照可 JSON 序列化")
+	game.setup_resume(JSON.parse_string(JSON.stringify(snap)))
+	_expect(bool(game.run.boss_phase_started) and game.run.boss != null, "续战恢复连战阶段与当前 BOSS")
+	_expect(is_equal_approx(float(game.run.boss.hp), boss_hp), "续战不重置 BOSS 血量")
+	_expect(Vector2(float(game.run.boss.x), float(game.run.boss.y)).is_equal_approx(boss_pos),
+		"续战还原 BOSS 站位")
+	_expect(int(game.run.boss_n) == 3 and int(game.run.boss_kills) == 2, "续战保留 BOSS 序号")
 	_expect(is_equal_approx(float(game.next_boss), 0.75), "续战恢复下一场 BOSS 的剩余间隔")
-	game._update_director(0.74)
-	_expect(game.run.boss == null, "续战 BOSS 间隔未结束时不会提前生成")
+	_expect(is_equal_approx(float(game.player.x), 260.0) and is_equal_approx(float(game.player.y), -140.0),
+		"续战还原玩家坐标")
 	game._update_director(0.02)
-	_expect(game.run.boss != null and int(game.run.boss_n) == 3 and int(game.run.boss_kills) == 2,
-		"续战间隔结束后仍生成第 3 场")
+	_expect(game.run.boss != null and int(game.run.boss_n) == 3, "续战进行中不会重复生成 BOSS")
 	Save.data.difficulty = "normal"
 	game.stop()
 	game.queue_free()
@@ -568,6 +578,9 @@ func _test_resume() -> void:
 	game.player.hp = 40.0
 	game.player.weapons.append({"id": "spark", "lv": 2, "t": 0.0, "ang": 0.0, "tick": 0.0, "t2": 0.0, "evo": false})
 	game.player.passives = {"might": 2}
+	var runner = game._spawn_enemy("runner", 420.0, -260.0)
+	runner.hp = 12.5
+	game.run.altars = [{"x": 210.0, "y": -90.0, "life": 20.0, "max": game.ALTAR_LIFE}]
 	var snap: Dictionary = game.export_resume()
 	_expect(not snap.is_empty(), "存活时可导出续战快照")
 	_expect(is_equal_approx(float(snap.t), 125.0) and int(snap.kills) == 42, "快照保留时间与击杀")
@@ -583,6 +596,12 @@ func _test_resume() -> void:
 	_expect(int(game.player.passives.get("might", 0)) == 2, "续战恢复被动")
 	_expect(game.run.goals.size() == 3, "续战恢复每局目标")
 	_expect(game.state == "playing", "续战直接进入战斗")
+	_expect(game.enemies.size() == 1 and is_equal_approx(float(game.enemies[0].hp), 12.5),
+		"续战还原敌人血量")
+	_expect(Vector2(float(game.enemies[0].x), float(game.enemies[0].y)).is_equal_approx(Vector2(420.0, -260.0)),
+		"续战还原敌人站位")
+	_expect(game.run.altars.size() == 1 and is_equal_approx(float(game.run.altars[0].life), 20.0),
+		"续战还原祭坛剩余寿命")
 
 	Save.clear_resume()
 	var record := {"at": int(Time.get_unix_time_from_system()), "minutes": 2, "kills": 30,
@@ -927,6 +946,12 @@ func _test_ui() -> void:
 	ui.altar_buy_requested.connect(func(id: String): altar_clicks.append(id))
 	ui._altar_buttons[2].btn.pressed.emit()
 	_expect(altar_clicks.size() == 1 and String(altar_clicks[0]) == "buff", "点击祭坛按钮发出购买请求")
+	await get_tree().process_frame
+	# 面板整体上移到技能栏之上，不再压住屏幕最下方的技能名称。
+	var altar_rect: Rect2 = ui.altar_wrap.get_global_rect()
+	var slots_rect: Rect2 = ui.slots_box.get_global_rect()
+	_expect(altar_rect.position.y < slots_rect.position.y and not altar_rect.intersects(slots_rect),
+		"祭坛面板不遮挡底部技能栏")
 	ui.hide_altar()
 	_expect(not ui.altar_wrap.visible, "离开祭坛后隐藏面板")
 
@@ -934,6 +959,19 @@ func _test_ui() -> void:
 	_expect(ui.codex_panel.visible, "图鉴页可打开")
 	_expect(_find_label(ui.codex_panel, "武器"), "图鉴包含武器分类")
 	_expect(_find_label(ui.codex_panel, "觉醒配方"), "图鉴包含觉醒配方")
+	_expect(_find_label(ui.codex_panel, "祭坛补给"), "图鉴包含祭坛补给分类")
+	_expect(_find_label(ui.codex_panel, Locale.t(String(Data.ALTAR_OFFERS[0].name))), "图鉴列出祭坛补给条目")
+	var has_altar_art := false
+	var has_offer_icon := false
+	for node in ui.codex_panel.find_children("*", "TextureRect", true, false):
+		if node.texture == null:
+			continue
+		var tex_path := String(node.texture.resource_path)
+		if tex_path.contains("icons/altar/altar.png"):
+			has_altar_art = true
+		elif tex_path.contains("icons/altar/"):
+			has_offer_icon = true
+	_expect(has_altar_art and has_offer_icon, "图鉴祭坛分区加载祭坛插画与补给图标")
 	ui.codex_panel.visible = false
 
 	var log_before: int = ui.lan_event_log.get_child_count()

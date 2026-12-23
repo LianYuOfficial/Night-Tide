@@ -24,6 +24,8 @@ const ALTAR_LIFE := 45.0
 const ALTAR_RADIUS := 110.0
 const ALTAR_BUFF_TIME := 60.0
 const SUPPLY_SHIELD := 60.0
+# 续战快照里最多写入的敌人数量，避免中途退出时把存档撑大。
+const MAX_RESUME_ENEMIES := 260
 const SkinArt := preload("res://scripts/skin_art.gd")
 const Tokens := preload("res://scripts/ui_tokens.gd")
 
@@ -266,6 +268,31 @@ func setup(char_id: String, supply := "") -> void:
 
 
 # ============================ 单机续战存档 ============================
+# 战场快照：敌人与 BOSS 用紧凑数组保存，退游戏再进来不会重置血量与站位。
+func _export_enemies() -> Array:
+	var result: Array = []
+	for e in enemies:
+		if bool(e.get("dead", false)):
+			continue
+		# boss_kind：0 普通怪 / 1 血月巨像 / 2 血月本体，颜色与标记由种类还原。
+		var boss_kind := 0
+		if bool(e.get("boss", false)):
+			boss_kind = 2 if bool(e.get("final", false)) else 1
+		result.append([String(e.type), float(e.x), float(e.y), float(e.hp), float(e.max_hp),
+			float(e.r), float(e.speed), float(e.dmg), float(e.xp),
+			bool(e.get("elite", false)), boss_kind, float(e.get("atk_cd", 0.0))])
+		if result.size() >= MAX_RESUME_ENEMIES:
+			break
+	return result
+
+
+func _export_altars() -> Array:
+	var result: Array = []
+	for altar in run.get("altars", []):
+		result.append([float(altar.x), float(altar.y), float(altar.life)])
+	return result
+
+
 func export_resume() -> Dictionary:
 	if player.is_empty() or not bool(player.get("alive", false)) or state == "dead":
 		return {}
@@ -297,6 +324,12 @@ func export_resume() -> Dictionary:
 		"boss_delay": maxf(0.0, next_boss),
 		"shield": float(player.get("shield", 0.0)),
 		"altar_revive_used": bool(run.get("altar_revive_used", false)),
+		# 战场状态：玩家坐标、敌人站位与血量、祭坛剩余寿命，保证续战前后画面一致。
+		"px": float(player.x), "py": float(player.y),
+		"enemies": _export_enemies(),
+		"altars": _export_altars(),
+		"altar_next": float(run.get("altar_next", 55.0)),
+		"buff_t": float(run.get("buff_t", 0.0)),
 	}
 
 
@@ -365,6 +398,57 @@ func _resume_kill_levels(raw) -> Dictionary:
 	return result
 
 
+# 还原战场敌人：位置 / 血量 / 体型 / 攻击冷却全部沿用存档，BOSS 血条不再重置。
+func _resume_enemies(raw) -> void:
+	enemies.clear()
+	run.boss = null
+	if typeof(raw) != TYPE_ARRAY:
+		return
+	for item in raw:
+		if typeof(item) != TYPE_ARRAY or item.size() < 12:
+			continue
+		var type_id := String(item[0])
+		if not Data.ENEMIES.has(type_id):
+			continue
+		var boss_kind := int(item[10])
+		var hp := maxf(1.0, float(item[3]))
+		var e = _spawn_enemy(type_id, float(item[1]), float(item[2]),
+			{"hp": hp, "elite": bool(item[9]), "boss": boss_kind > 0})
+		if e == null:
+			continue
+		e.hp = hp
+		e.max_hp = maxf(hp, float(item[4]))
+		e.r = maxf(4.0, float(item[5]))
+		e.speed = maxf(0.0, float(item[6]))
+		e.dmg = maxf(0.0, float(item[7]))
+		e.xp = maxf(0.0, float(item[8]))
+		e.atk_cd = maxf(0.0, float(item[11]))
+		if boss_kind == 2:
+			e.color = Color("a06bff")
+			e["final"] = true
+		elif boss_kind == 1:
+			e.color = Color("ff2f52")
+		if boss_kind > 0 and run.boss == null:
+			run.boss = e
+
+
+func _resume_altars(raw, next_left: float, buff: float) -> void:
+	var restored: Array = []
+	if typeof(raw) == TYPE_ARRAY:
+		for item in raw:
+			if typeof(item) != TYPE_ARRAY or item.size() < 3:
+				continue
+			var life := clampf(float(item[2]), 0.0, ALTAR_LIFE)
+			if life <= 0.0:
+				continue
+			restored.append({"x": float(item[0]), "y": float(item[1]),
+				"life": life, "max": ALTAR_LIFE})
+	run.altars = restored
+	run.altar_next = clampf(next_left, 0.0, ALTAR_INTERVAL)
+	run.buff_t = clampf(buff, 0.0, ALTAR_BUFF_TIME)
+	run.altar_near = false
+
+
 func setup_resume(snap: Dictionary) -> void:
 	if typeof(snap) != TYPE_DICTIONARY or snap.is_empty():
 		return
@@ -404,7 +488,11 @@ func setup_resume(snap: Dictionary) -> void:
 	player.hurt_t = 0.0
 	player.pending = 0
 	player.shield = maxf(0.0, float(snap.get("shield", 0.0)))
+	player.x = float(snap.get("px", 0.0))
+	player.y = float(snap.get("py", 0.0))
 	run.altar_revive_used = bool(snap.get("altar_revive_used", false))
+	_resume_altars(snap.get("altars", []), float(snap.get("altar_next", 55.0)),
+		float(snap.get("buff_t", 0.0)))
 	var weapons := _resume_weapons(snap.get("weapons", []))
 	if not weapons.is_empty():
 		player.weapons = weapons
@@ -412,9 +500,12 @@ func setup_resume(snap: Dictionary) -> void:
 	player.stats = _resume_stats(snap.get("stats", {}), player.stats)
 	run.boss = null
 	var boss_mode := String(run.difficulty) == Data.BOSS_MODE_ID
-	if bool(snap.get("boss_active", false)):
+	# 新快照带有战场数据：照存档还原敌人与 BOSS 血量；旧快照没有敌人数据，退回“重打当前 BOSS”。
+	var has_battle := typeof(snap.get("enemies", null)) == TYPE_ARRAY
+	if has_battle:
+		_resume_enemies(snap.get("enemies", []))
+	elif bool(snap.get("boss_active", false)):
 		if boss_mode:
-			# 当前 Boss 不保存血量，续战时重打同一阶段，不能跳过序号。
 			run.boss_phase_started = true
 			run.boss_n = maxi(int(run.boss_kills), int(run.boss_n) - 1)
 			run.boss_spawned = false
@@ -428,6 +519,11 @@ func setup_resume(snap: Dictionary) -> void:
 		next_boss = clampf(float(snap.get("boss_delay", BOSS_RUSH_INTERVAL)), 0.0, BOSS_RUSH_INTERVAL)
 	else:
 		next_boss = BOSS_TIME
+	# 相机与网格贴着玩家落点重建，避免续战首帧从原点甩镜头。
+	cam = Vector2(float(player.x), float(player.y))
+	camera.position = cam
+	camera.offset = Vector2.ZERO
+	_rebuild_grid()
 	run.ach_applied = {"kills": run.kills, "boss": run.boss_kills, "elite": run.elite_kills,
 		"gold": run.gold, "chest": run.chests, "goals": completed_goal_count()}
 	state = "playing"
